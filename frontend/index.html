@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MOD X · H TEAM — Auto Up CSKB 24/7</title>
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/modals.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar điều hướng -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo-wrap" id="brandLogoWrap">
+          <img id="brandGlyph" class="brand-logo" alt="MOD X" style="display:none">
+          <span id="brandFallback" class="brand-fallback">MX</span>
+        </div>
+        <div class="brand-info">
+          <div class="brand-title"><span id="brandT1">MOD X</span> <span class="brand-dot">·</span> <span id="brandT2" class="brand-team">H TEAM</span></div>
+          <div class="brand-sub" id="brandSub">Auto Up CSKB 24/7</div>
+        </div>
+      </div>
+
+      <nav class="nav-list" id="mainNav">
+        <button class="nav-item active" data-tab="accounts" type="button">
+          <span class="nav-icon">👥</span>
+          <span class="nav-label">Tài Khoản</span>
+          <span class="nav-count" id="navCountAccounts">0</span>
+        </button>
+        <button class="nav-item" data-tab="settings" type="button">
+          <span class="nav-icon">⚙️</span>
+          <span class="nav-label">Cài Đặt CSKB</span>
+        </button>
+        <button class="nav-item" data-tab="history" type="button">
+          <span class="nav-icon">📜</span>
+          <span class="nav-label">Lịch Sử GD</span>
+          <span class="nav-count" id="navCountHistory">0</span>
+        </button>
+        <button class="nav-item" data-tab="proxies" type="button">
+          <span class="nav-icon">🌐</span>
+          <span class="nav-label">Quản Lý Proxy</span>
+          <span class="nav-count" id="navCountProxies">0</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-spacer"></div>
+
+      <div class="sidebar-footer">
+        <button class="btn-log-toggle" id="btnToggleLogs" type="button">
+          <span>📋 Nhật Ký Hệ Thống</span>
+          <span class="log-badge" id="logUnreadBadge">0</span>
+        </button>
+        <div class="conn-box">
+          <div class="conn-row">
+            <span class="status-dot dot-offline" id="sseDot"></span>
+            <span id="sseStatusText">Đang kết nối...</span>
+          </div>
+          <div class="conn-ports" id="portInfo">Web :20299 · Hub :20298</div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Khu vực làm việc chính -->
+    <div class="main-wrap">
+      <div id="integrityBanner" class="integrity-banner hidden">
+        ⚠️ Cảnh báo: Không xác minh được chữ ký toàn vẹn gói MOD X · H TEAM.
+      </div>
+      <div id="maintBanner" class="maint-banner hidden"></div>
+
+      <!-- Thanh tiêu đề & điều khiển toàn cục -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <h1 class="page-title" id="pageTitle">Bảng Điều Khiển 3 Vai (Acc Up · Acc Chứa · Acc Bơm)</h1>
+          <span class="page-hint" id="pageHint">Acc Chứa &amp; Acc Bơm tự ngủ đông, chỉ dậy khi có chuyến giao dịch</span>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn btn-emerald" id="btnStartAllFarmers" type="button" title="Chỉ mở các Acc Up đang bật; giữ Acc Chứa và Acc Bơm ngủ đông">
+            ▶ Chạy Tất Cả Acc Up
+          </button>
+          <button class="btn btn-danger-outline" id="btnStopAll" type="button" title="Dừng toàn bộ tab đang chạy và hủy phiên giao dịch">
+            ⏹ Dừng Tất Cả
+          </button>
+          <button class="btn btn-secondary" id="btnArrangeWindows" type="button" title="Xếp gọn lưới các cửa sổ game đang mở">
+            ⊞ Xếp Cửa Sổ
+          </button>
+          <button class="btn btn-secondary" id="btnManageServers" type="button" title="Thêm / sửa danh sách Server game (IP:Port)">
+            🖥️ Server
+          </button>
+          <button class="btn btn-ghost" id="btnTogglePrivacy" type="button" title="Ẩn / hiện một phần tên đăng nhập">
+            👁 Ẩn Tên
+          </button>
+        </div>
+      </header>
+
+      <!-- Thanh KPI tổng quan -->
+      <section class="kpi-strip" id="kpiStrip">
+        <div class="kpi-card kpi-gold">
+          <div class="kpi-label">Tổng CSKB (Up + Chứa)</div>
+          <div class="kpi-value" id="kpiTotalCskb">0</div>
+          <div class="kpi-sub" id="kpiTotalCskbSub">Up: 0 · Kho Chứa: 0</div>
+        </div>
+        <div class="kpi-card kpi-sky">
+          <div class="kpi-label">Tổng Máy Dò (Up + Bơm)</div>
+          <div class="kpi-value" id="kpiTotalMaydo">0</div>
+          <div class="kpi-sub" id="kpiTotalMaydoSub">Up: 0 · Kho Bơm: 0</div>
+        </div>
+        <div class="kpi-card kpi-emerald">
+          <div class="kpi-label">Acc Up Đang Chạy</div>
+          <div class="kpi-value" id="kpiRunningFarmers">0 / 0</div>
+          <div class="kpi-sub" id="kpiRunningFarmersSub">Kết nối game: 0</div>
+        </div>
+        <div class="kpi-card kpi-purple">
+          <div class="kpi-label">Acc Chứa Còn Trống</div>
+          <div class="kpi-value" id="kpiAvailStorage">0 / 0</div>
+          <div class="kpi-sub" id="kpiAvailStorageSub">Còn nhận được: +0 viên</div>
+        </div>
+        <div class="kpi-card kpi-trade">
+          <div class="kpi-label">Phiên Giao Dịch / Hàng Đợi</div>
+          <div class="kpi-value" id="kpiTradeStatus">0 / 0</div>
+          <div class="kpi-sub" id="kpiTradeStatusSub">Đang GD: 0 · Xếp hàng: 0</div>
+        </div>
+      </section>
+
+      <!-- Nội dung từng Tab -->
+      <main class="content-area">
+        <section id="tab-accounts" class="tab-panel active"></section>
+        <section id="tab-settings" class="tab-panel"></section>
+        <section id="tab-history" class="tab-panel"></section>
+        <section id="tab-proxies" class="tab-panel"></section>
+      </main>
+
+      <!-- Ngăn kéo Nhật ký trực tiếp -->
+      <section class="log-drawer collapsed" id="logDrawer">
+        <div class="log-drawer-head" id="logDrawerHead">
+          <div class="log-drawer-title">
+            <span>📋 Nhật Ký Trực Tiếp</span>
+            <span class="log-total-pill" id="logCountPill">0 dòng</span>
+          </div>
+          <div class="log-drawer-tools">
+            <select class="select-sm" id="logLevelFilter">
+              <option value="ALL">Tất cả mức</option>
+              <option value="TRADE">Giao dịch</option>
+              <option value="INFO">Thông tin</option>
+              <option value="WARN">Cảnh báo</option>
+              <option value="ERROR">Lỗi</option>
+            </select>
+            <button class="btn btn-xs btn-ghost" id="btnClearLogs" type="button">Xóa hiển thị</button>
+            <button class="btn btn-xs btn-secondary" id="btnCollapseLogs" type="button">▲ Mở rộng</button>
+          </div>
+        </div>
+        <div class="log-drawer-body" id="logList"></div>
+      </section>
+    </div>
+  </div>
+
+  <!-- Khung Modal & Toast -->
+  <div id="modalRoot"></div>
+  <div id="toastRoot" class="toast-root"></div>
+
+  <script src="js/state.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/modals.js"></script>
+  <script src="js/modal_distribute.js"></script>
+  <script src="js/modal_zones.js"></script>
+  <script src="js/modal_servers.js"></script>
+  <script src="js/trade_strip.js"></script>
+  <script src="js/tab_accounts_bulk.js"></script>
+  <script src="js/tab_accounts.js"></script>
+  <script src="js/tab_settings_extra.js"></script>
+  <script src="js/tab_settings.js"></script>
+  <script src="js/tab_history.js"></script>
+  <script src="js/tab_proxies.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
