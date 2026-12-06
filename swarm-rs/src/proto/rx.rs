@@ -259,9 +259,12 @@ fn dispatch_inner(
             }
         }
         -105 => {
-            let _max_time = rd.read_i16()?;
+            let max_time = rd.read_i16()?;
             let _t_type = rd.read_i8()?;
+            let wait_ms = (max_time.clamp(1, 15) as i64) * 350;
             st.transport_pending = true;
+            st.transport_sent = false;
+            st.transport_ready_at_ms = now_ms + wait_ms.max(1500);
         }
         -103 => {
             let act = rd.read_i8()?;
@@ -329,6 +332,7 @@ fn dispatch_inner(
             st.cx_send = rx;
             st.cy_send = ry;
             st.reset_point_count += 1;
+            st.last_reset_point_ms = now_ms;
         }
         38 => {
             let npc_id = rd.read_i16()?;
@@ -397,6 +401,16 @@ fn dispatch_inner(
                 fields.push(fname);
             }
             st.client_input = Some(ClientInputState { title, fields });
+        }
+        -91 => {
+            let n = rd.read_u8()? as usize;
+            let mut entries = Vec::with_capacity(n);
+            for _ in 0..n {
+                let m = rd.read_utf()?;
+                let p = rd.read_utf()?;
+                entries.push((m, p));
+            }
+            st.capsule_maps = Some(entries);
         }
         -86 => {
             let action = rd.read_i8()?;

@@ -94,13 +94,19 @@ namespace Mod.Core
 
         /// <summary>
         /// Phân loại màn hình ngoài GameScr để SessionGuard không đá nhau với form 18+ (RegisterScreen),
-        /// màn tạo nhân vật (CreateCharScr) hoặc ô nhập liệu NPC trong game (ClientInput).
+        /// màn tạo nhân vật (CreateCharScr), màn tàu vũ trụ (TransportScr) hoặc ô nhập liệu NPC (ClientInput).
         /// </summary>
+        public static bool IsInWorldScreenState(bool isGameScr, bool isClientInput, bool hasLoadedChar, bool isLoadingMap, bool isConnected, bool isTransportScr = false)
+            => (isGameScr || isClientInput || isTransportScr) && hasLoadedChar && !isLoadingMap && isConnected;
+
         public static bool IsInWorldScreen(mScreen currentScreen, bool hasLoadedChar, bool isLoadingMap, bool isConnected)
         {
-            if (currentScreen == null || !hasLoadedChar || isLoadingMap) return false;
-            if (currentScreen == GameScr.instance) return true;
-            return isConnected && currentScreen is Assets.src.g.ClientInput;
+            if (currentScreen == null) return false;
+            return IsInWorldScreenState(
+                currentScreen == GameScr.instance,
+                currentScreen is Assets.src.g.ClientInput,
+                hasLoadedChar, isLoadingMap, isConnected,
+                currentScreen is TransportScr);
         }
 
         public static bool IsYieldLoginScreenType(Type screenType)
@@ -220,6 +226,9 @@ namespace Mod.Core
             string f = ModConfig.Fold(raw);
             if (f.Length == 0) return NoticeKind.None;
 
+            if (f.Contains("tamkhoa"))
+                return NoticeKind.CooldownWait;
+
             if (f.Contains("saitaikhoan") || f.Contains("saimatkhau") || f.Contains("khongchinhxac")
                 || f.Contains("khongdung") || f.Contains("khongtontai")
                 || f.Contains("bikhoa") || f.Contains("vinhvien") || f.Contains("taikhoanbikhoa"))
@@ -229,7 +238,8 @@ namespace Mod.Core
             if (maint == MaintenanceNoticeKind.Active || maint == MaintenanceNoticeKind.Imminent)
                 return NoticeKind.Maintenance;
 
-            if (f.Contains("dangonline") || f.Contains("vuilongdoi") || f.Contains("ketnoilai")
+            if (f.Contains("dangonline") || f.Contains("vuilongdoi") || f.Contains("vuilongcho")
+                || f.Contains("xincho") || f.Contains("ketnoilai")
                 || f.Contains("quanhieu") || f.Contains("thulai"))
                 return NoticeKind.CooldownWait;
 
@@ -276,6 +286,22 @@ namespace Mod.Core
             return found ? val : -1;
         }
 
+        public static int ParseWaitSeconds(string raw, int defaultSec = 32)
+        {
+            string f = ModConfig.Fold(raw);
+            int n = ExtractFirstNumber(raw);
+            if (n > 0)
+            {
+                if (f.Contains("gio") || f.Contains("tieng"))
+                    return System.Math.Clamp(n * 3600 + 30, 60, 7200);
+                if (f.Contains("phut"))
+                    return System.Math.Clamp(n * 60 + 15, 30, 7200);
+                if (f.Contains("giay"))
+                    return System.Math.Clamp(n + 3, 5, 300);
+            }
+            return System.Math.Clamp(defaultSec, 5, 300);
+        }
+
         public static int ComputeBackoffMs(int attempt, int seed = 0)
         {
             int capped = System.Math.Clamp(attempt, 1, 6);
@@ -306,9 +332,9 @@ namespace Mod.Core
             }
             if (kind == NoticeKind.CooldownWait)
             {
-                int cdMs = System.Math.Clamp(ModConfig.RelogCooldownSec, 5, 180) * 1000;
-                Transition(SessionPhase.Cooldown, nowMs, cdMs, raw);
-                ModHost.HudStatus = $"Cooldown {ModConfig.RelogCooldownSec}s";
+                int waitSec = ParseWaitSeconds(raw, ModConfig.RelogCooldownSec > 0 ? ModConfig.RelogCooldownSec : 32);
+                Transition(SessionPhase.Cooldown, nowMs, waitSec * 1000, raw);
+                ModHost.HudStatus = $"Chờ server {waitSec}s";
             }
         }
 

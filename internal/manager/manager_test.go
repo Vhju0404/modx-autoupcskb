@@ -144,3 +144,59 @@ func TestManagerSocketHandshakeAndLiveTradeFlow(t *testing.T) {
 		t.Fatalf("unexpected dashboard summary: %+v", sum)
 	}
 }
+
+func TestSwarmExitIgnoresStaleControlStopAndVisibleMode(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveAccounts([]model.Account{
+		{ID: "f1", Username: "up01", Password: "p1", Role: model.RoleFarmer, Server: "sv1", Enabled: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	mgr := New(st, nil)
+
+	// 1. Late StoppedByControl while account already switched to Visible mode must not stop it.
+	mgr.mu.Lock()
+	rt := mgr.getOrCreateRuntimeLocked("f1")
+	rt.Running = true
+	rt.Headless = false
+	rt.StartedAt = model.NowUnixMs() - 10000
+	mgr.mu.Unlock()
+	mgr.handleSwarmSessionExit("f1", "StoppedByControl")
+	mgr.mu.RLock()
+	stillVisible := mgr.runtimes["f1"].Running && !mgr.runtimes["f1"].Headless
+	mgr.mu.RUnlock()
+	if !stillVisible {
+		t.Fatalf("stale swarm exit clobbered running Visible tab")
+	}
+
+	// 2. Late StoppedByControl right after fresh Headless restart (<3s) must not clobber new session.
+	mgr.mu.Lock()
+	rt = mgr.getOrCreateRuntimeLocked("f1")
+	rt.Running = true
+	rt.Headless = true
+	rt.StartedAt = model.NowUnixMs()
+	mgr.mu.Unlock()
+	mgr.handleSwarmSessionExit("f1", "StoppedByControl")
+	mgr.mu.RLock()
+	stillFreshHeadless := mgr.runtimes["f1"].Running && mgr.runtimes["f1"].Headless
+	mgr.mu.RUnlock()
+	if !stillFreshHeadless {
+		t.Fatalf("stale StoppedByControl clobbered fresh Headless restart")
+	}
+
+	// 3. Real crash/disconnect (>3s) properly marks Headless stopped.
+	mgr.mu.Lock()
+	mgr.runtimes["f1"].StartedAt = model.NowUnixMs() - 10000
+	mgr.mu.Unlock()
+	mgr.handleSwarmSessionExit("f1", "Error(\"eof\")")
+	mgr.mu.RLock()
+	stoppedCleanly := !mgr.runtimes["f1"].Running
+	mgr.mu.RUnlock()
+	if !stoppedCleanly {
+		t.Fatalf("expected real headless exit to mark runtime stopped")
+	}
+}

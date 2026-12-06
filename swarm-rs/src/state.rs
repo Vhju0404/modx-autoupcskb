@@ -276,6 +276,8 @@ pub struct SessionState {
     pub c_flag: i8,
     pub is_fused: bool,
     pub transport_pending: bool,
+    pub transport_sent: bool,
+    pub transport_ready_at_ms: i64,
     pub pet: PetState,
     pub clan_messages: Vec<ClanMsgEntry>,
 
@@ -308,6 +310,7 @@ pub struct SessionState {
     pub task: TaskState,
     pub menu: Option<MenuState>,
     pub popup_text: Option<(i16, String)>,
+    pub capsule_maps: Option<Vec<(String, String)>>,
     pub last_opened_npc_id: i16,
     pub shop_open: bool,
     pub shop_items: Vec<ShopItemEntry>,
@@ -332,6 +335,7 @@ pub struct SessionState {
     pub last_exp_ms: i64,
     pub last_power_seen: i64,
     pub reset_point_count: u32,
+    pub last_reset_point_ms: i64,
 }
 
 impl Default for SessionState {
@@ -379,6 +383,8 @@ impl Default for SessionState {
             c_flag: 0,
             is_fused: false,
             transport_pending: false,
+            transport_sent: false,
+            transport_ready_at_ms: 0,
             pet: PetState::default(),
             clan_messages: Vec::new(),
             skill_ids: Vec::new(),
@@ -405,6 +411,7 @@ impl Default for SessionState {
             task: TaskState::default(),
             menu: None,
             popup_text: None,
+            capsule_maps: None,
             last_opened_npc_id: -1,
             shop_open: false,
             shop_items: Vec::new(),
@@ -427,6 +434,7 @@ impl Default for SessionState {
             last_exp_ms: 0,
             last_power_seen: 0,
             reset_point_count: 0,
+            last_reset_point_ms: 0,
         }
     }
 }
@@ -471,6 +479,17 @@ impl SessionState {
             .flatten()
             .find(|it| it.quantity > 0 && world.item_type(it.template_id) == 6)
             .map(|it| it.template_id)
+    }
+
+    pub fn find_capsule_bag_slot(&self) -> Option<i8> {
+        if let Some(s) = self.bag.iter().flatten().find(|it| it.template_id == 194) {
+            return Some(s.index_ui);
+        }
+        self.bag
+            .iter()
+            .flatten()
+            .find(|it| it.template_id == 193)
+            .map(|s| s.index_ui)
     }
 
     pub fn free_bag_slots(&self) -> usize {

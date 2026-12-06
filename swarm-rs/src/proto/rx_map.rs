@@ -15,8 +15,12 @@ pub fn handle_map_info(
     replies: &mut Vec<Packet>,
 ) -> io::Result<()> {
     st.is_loading_map = true;
+    st.transport_pending = false;
+    st.transport_sent = false;
+    st.transport_ready_at_ms = 0;
     st.menu = None;
     st.popup_text = None;
+    st.capsule_maps = None;
     st.shop_open = false;
     st.pending_sale_confirm = None;
     st.trade.open = false;
@@ -163,6 +167,7 @@ pub fn parse_load_info_map(
 
     st.is_loading_map = false;
     st.reset_point_count = 0;
+    st.last_reset_point_ms = 0;
     st.map_entered_ms = now_ms;
     if matches!(st.map_id, 21..=23) && st.hp > 0 {
         st.is_die = false;

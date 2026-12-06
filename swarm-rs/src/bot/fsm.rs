@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::bot::profile::{
@@ -8,9 +9,12 @@ use crate::bot::trade::TradeEngine;
 use crate::proto::codec::Packet;
 use crate::proto::tx;
 use crate::state::SessionState;
+use crate::text::fold_vi;
 use crate::world::graph::MapGraph;
-use crate::world::xmap::Navigator;
-use crate::world::shared::SharedWorld;
+use crate::world::shared::{SharedWorld, SkillMeta};
+use crate::world::xmap::{teleport_to, Navigator};
+
+const BASIC_ATTACK_SKILLS: [i8; 8] = [0, 2, 4, 1, 3, 5, 9, 17];
 
 #[derive(Clone, Debug)]
 pub struct BotEvent {
@@ -140,7 +144,12 @@ pub struct BotFsm {
     farmer_wait_at: i64,
     pending_sync_inv: bool,
     pending_zone_switch: Option<Option<i8>>,
+    waiting_quiet_zone: bool,
     zones_seen_ms: i64,
+    mob_track_id: Option<u8>,
+    mob_track_hp: i64,
+    mob_stale_hits: u8,
+    mob_ignore_until: HashMap<u8, i64>,
     captcha_queue: Vec<char>,
     captcha_char_at: i64,
     dead_at: i64,
@@ -181,7 +190,12 @@ impl BotFsm {
             farmer_wait_at: 0,
             pending_sync_inv: false,
             pending_zone_switch: None,
+            waiting_quiet_zone: false,
             zones_seen_ms: 0,
+            mob_track_id: None,
+            mob_track_hp: 0,
+            mob_stale_hits: 0,
+            mob_ignore_until: HashMap::new(),
             captcha_queue: Vec::new(),
             captcha_char_at: 0,
             dead_at: 0,
@@ -270,8 +284,12 @@ impl BotFsm {
             return pkts;
         }
         if st.transport_pending {
-            st.transport_pending = false;
-            pkts.push(tx::transport_now());
+            let rem = ((st.transport_ready_at_ms - now_ms).max(0) + 999) / 1000;
+            self.set_state("FARM_NAV", &format!("Đang bay tàu vũ trụ ({}s)...", rem));
+            return pkts;
+        }
+        if st.is_loading_map {
+            return pkts;
         }
         if !self.synced_after_login {
             self.synced_after_login = true;
@@ -295,9 +313,11 @@ impl BotFsm {
                 pkts.push(tx::request_change_zone(z));
             } else {
                 pkts.push(tx::open_ui_zone());
+                self.waiting_quiet_zone = true;
                 self.zones_seen_ms = st.zones_updated_ms;
             }
-        } else if !self.trade.is_active() && st.zones_updated_ms > self.zones_seen_ms && self.zones_seen_ms > 0 {
+        } else if !self.trade.is_active() && self.waiting_quiet_zone && st.zones_updated_ms > self.zones_seen_ms {
+            self.waiting_quiet_zone = false;
             self.zones_seen_ms = st.zones_updated_ms;
             if let Some(best) = st.zones.iter()
                 .filter(|z| z.zone_id >= 2 && z.zone_id != st.zone_id && !self.profile.avoid_farm_zones.contains(&z.zone_id) && (z.max_players <= 0 || z.num_players < z.max_players))
@@ -445,7 +465,7 @@ impl BotFsm {
 
         let has_tdlt_buff = st.has_item_time(ICON_TDLT_BUFF, now_ms);
         let tdlt_slot = find_tdlt_slot(st);
-        if self.profile.settings.auto_buy_tdlt && !has_tdlt_buff && tdlt_slot.is_none() && st.luong >= 10 {
+        if self.profile.settings.auto_buy_tdlt && !has_tdlt_buff && tdlt_slot.is_none() && st.luong >= 10 && st.free_bag_slots() > 0 {
             self.tick_santa_tdlt(st, world, graph, now_ms, pkts);
             return;
         }
@@ -464,6 +484,16 @@ impl BotFsm {
             self.zone_sw_at = now_ms;
             pkts.push(tx::request_change_zone(want_z));
             self.set_state("FARM_NAV", &format!("Vào khu K{}", want_z));
+            return;
+        }
+        if want_z < 0 && now_ms - self.zone_sw_at >= 5000
+            && st.others.iter().any(|c| c.char_id < 0 && !c.is_die && c.hp > 0 && c.type_pk == 5)
+        {
+            self.zone_sw_at = now_ms;
+            self.waiting_quiet_zone = true;
+            self.zones_seen_ms = st.zones_updated_ms;
+            pkts.push(tx::open_ui_zone());
+            self.set_state("FARM_NAV", "Có Boss -> đổi khu vắng");
             return;
         }
         if is_future_map(st.map_id) {
@@ -486,18 +516,16 @@ impl BotFsm {
             }
         }
 
-        // Priority 1: Pick CSKB (380)
+        // Priority 1: Pick CSKB (380) via bounded BFS teleport
         if let Some(it) = st.items.iter()
             .filter(|i| i.template_id == ITEM_CSKB && (i.player_id == -1 || i.player_id == st.char_id))
             .min_by_key(|i| (st.cx - i.x).abs() + (st.cy - i.y).abs())
             .cloned()
         {
             if (st.cx - it.x).abs() > 55 || (st.cy - it.y).abs() > 55 {
-                if now_ms - self.move_at >= 350 {
+                if now_ms - self.move_at >= 165 {
                     self.move_at = now_ms;
-                    st.cx = it.x;
-                    st.cy = it.y;
-                    pkts.push(tx::char_move(false, it.x, Some(it.y)));
+                    teleport_to(st, it.x, it.y, true, pkts);
                 }
             } else if now_ms - self.pick_at >= 280 {
                 self.pick_at = now_ms;
@@ -507,25 +535,61 @@ impl BotFsm {
             return;
         }
 
-        // Priority 2: Attack Future mob
+        // Priority 2: Attack Future mob with skill selection, tight melee range, BFS move & stale watchdog
         let skip_super = self.profile.settings.skip_super_mob;
         if let Some(m) = st.mobs.iter()
-            .filter(|m| !m.is_die && m.hp > 0 && m.status != 0 && m.status != 1 && (!skip_super || m.level_boss <= 0))
+            .filter(|m| !m.is_die && m.hp > 0 && m.status != 0 && m.status != 1
+                && (!skip_super || m.level_boss <= 0)
+                && self.mob_ignore_until.get(&m.mob_id).copied().unwrap_or(0) <= now_ms)
             .min_by_key(|m| (st.cx - m.x).abs() + (st.cy - m.y).abs())
             .cloned()
         {
-            if (st.cx - m.x).abs() > 75 || (st.cy - m.y).abs() > 75 {
-                if now_ms - self.move_at >= 400 {
+            let sk_opt = pick_ready_skill(st, world, now_ms);
+            let (rx, ry) = sk_opt
+                .as_ref()
+                .map(|s| ((s.dx - 8).clamp(32, 96), (s.dy - 8).clamp(32, 72)))
+                .unwrap_or((48, 48));
+            if (st.cx - m.x).abs() > rx || (st.cy - m.y).abs() > ry {
+                if now_ms - self.move_at >= 165 {
                     self.move_at = now_ms;
-                    st.cx = m.x;
-                    st.cy = m.y;
-                    pkts.push(tx::char_move(false, m.x, Some(m.y)));
+                    let floor_y = st.map_grid.as_ref().map(|g| g.find_floor_y(&st.tile_types, m.x, m.y)).unwrap_or(m.y);
+                    let snap = floor_y > 0 && (floor_y - m.y).abs() <= 24;
+                    teleport_to(st, m.x, m.y, snap, pkts);
                 }
-            } else if now_ms - self.atk_at >= 350 {
-                self.atk_at = now_ms;
-                let dir = if m.x >= st.cx { 1 } else { -1 };
-                pkts.push(tx::attack_mob(m.mob_id, dir));
-                st.total_hits += 1;
+            } else if let Some(sk) = sk_opt {
+                if now_ms - self.atk_at >= 200 {
+                    if self.mob_track_id == Some(m.mob_id) {
+                        if m.hp < self.mob_track_hp {
+                            self.mob_track_hp = m.hp;
+                            self.mob_stale_hits = 0;
+                        } else {
+                            self.mob_stale_hits = self.mob_stale_hits.saturating_add(1);
+                            if self.mob_stale_hits == 4 {
+                                st.selected_skill_tpl = -1;
+                                teleport_to(st, m.x, m.y, false, pkts);
+                            } else if self.mob_stale_hits >= 10 {
+                                self.mob_ignore_until.insert(m.mob_id, now_ms + 8000);
+                                self.mob_track_id = None;
+                                self.mob_stale_hits = 0;
+                                return;
+                            }
+                        }
+                    } else {
+                        self.mob_track_id = Some(m.mob_id);
+                        self.mob_track_hp = m.hp;
+                        self.mob_stale_hits = 0;
+                    }
+                    let tpl = sk.template_id as i16;
+                    if st.selected_skill_tpl != tpl {
+                        st.selected_skill_tpl = tpl;
+                        pkts.push(tx::select_skill(tpl));
+                    }
+                    st.skill_last_use_ms.insert(sk.skill_id, now_ms);
+                    self.atk_at = now_ms;
+                    let dir = if m.x >= st.cx { 1 } else { -1 };
+                    pkts.push(tx::attack_mob(m.mob_id, dir));
+                    st.total_hits += 1;
+                }
             }
             self.set_state("FARM_GRIND", &format!("Farm Tương Lai M{} K{} · CSKB {}", st.map_id, st.zone_id, bag_c));
         } else {
@@ -533,8 +597,7 @@ impl BotFsm {
                 self.nudge_at = now_ms;
                 self.nudge_dir = -self.nudge_dir;
                 let nx = (st.cx + self.nudge_dir * 24).max(30);
-                st.cx = nx;
-                pkts.push(tx::char_move(false, nx, Some(st.cy)));
+                teleport_to(st, nx, st.cy, true, pkts);
             }
             self.set_state("FARM_GRIND", &format!("Chờ quái M{} K{}", st.map_id, st.zone_id));
         }
@@ -551,11 +614,9 @@ impl BotFsm {
         }
         if let Some(s) = st.npcs.iter().find(|n| n.template_id as i16 == NPC_SANTA).cloned() {
             if (st.cx - s.x).abs() > 40 || (st.cy - s.y).abs() > 55 {
-                if now_ms - self.move_at >= 600 {
+                if now_ms - self.move_at >= 180 {
                     self.move_at = now_ms;
-                    st.cx = s.x;
-                    st.cy = s.y;
-                    pkts.push(tx::char_move(false, s.x, Some(s.y)));
+                    teleport_to(st, s.x, s.y, true, pkts);
                 }
                 self.set_state("BUY_TDLT", "Lại gần Santa");
                 return;
@@ -565,9 +626,16 @@ impl BotFsm {
             self.santa_at = now_ms;
             if st.shop_open {
                 pkts.push(tx::buy_item(3, self.profile.settings.tdlt_item_id, 0));
-            } else if st.menu.is_some() {
-                pkts.push(tx::confirm_menu(NPC_SANTA, 0));
-                st.menu = None;
+            } else if let Some(menu) = st.menu.take() {
+                let sel = menu.options.iter().position(|o| {
+                    let f = fold_vi(o);
+                    f.contains("cuahang") || f.contains("shop")
+                }).unwrap_or(0) as i8;
+                pkts.push(if menu.use_cmd22 {
+                    tx::menu(menu.npc_id as i8, sel, 0)
+                } else {
+                    tx::confirm_menu(NPC_SANTA, sel)
+                });
             } else {
                 st.last_opened_npc_id = NPC_SANTA;
                 pkts.push(tx::open_menu(NPC_SANTA));
@@ -575,6 +643,39 @@ impl BotFsm {
         }
         self.set_state("BUY_TDLT", "Mua TĐLT tại Santa");
     }
+}
+
+fn pick_ready_skill(st: &SessionState, world: &Arc<SharedWorld>, now_ms: i64) -> Option<SkillMeta> {
+    let meta = world.meta.read().ok()?;
+    let is_ready = |s: &SkillMeta| -> bool {
+        let last = st.skill_last_use_ms.get(&s.skill_id).copied().unwrap_or(0);
+        if now_ms - last < (s.cooldown_ms as i64).max(150) {
+            return false;
+        }
+        let need_mp = if s.mana_use_type == 1 {
+            (st.mp_max * (s.mana_use as i64)) / 100
+        } else {
+            s.mana_use as i64
+        };
+        st.mp >= need_mp
+    };
+    for &want_tpl in &BASIC_ATTACK_SKILLS {
+        for &sid in &st.skill_ids {
+            if let Some(s) = meta.skills.get(&sid) {
+                if s.template_id == want_tpl && is_ready(s) {
+                    return Some(s.clone());
+                }
+            }
+        }
+    }
+    for &sid in &st.skill_ids {
+        if let Some(s) = meta.skills.get(&sid) {
+            if s.skill_type == 1 && is_ready(s) {
+                return Some(s.clone());
+            }
+        }
+    }
+    None
 }
 
 pub fn count_bag_item(st: &SessionState, tpl: i16) -> i32 {

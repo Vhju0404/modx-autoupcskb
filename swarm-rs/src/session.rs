@@ -248,19 +248,36 @@ async fn run_session_inner(
             }
 
             if st.phase != ScreenPhase::InWorld {
-                let notices: Vec<String> = st
-                    .pending_dialog_queue
-                    .drain(..)
-                    .chain(st.pending_info_queue.drain(..))
-                    .collect();
-                for notice in notices {
+                let dialogs: Vec<String> = st.pending_dialog_queue.drain(..).collect();
+                let infos: Vec<String> = st.pending_info_queue.drain(..).collect();
+                for notice in dialogs.into_iter().chain(infos.into_iter().filter(|s| {
+                    let fi = crate::text::fold_vi(s);
+                    fi.contains("baotri") || fi.contains("tamkhoa") || fi.contains("xincho") || fi.contains("vuilongcho")
+                })) {
                     let f = crate::text::fold_vi(&notice);
                     if st.phase == ScreenPhase::RegisterKyc && kyc_sent_at.is_some() {
                         continue;
                     }
-                    if f.contains("xincho") && f.contains("giay") {
-                        let wait_s = crate::text::extract_first_number(&f).unwrap_or(15).clamp(5, 38) as u64;
-                        need_reconnect_delay = Some(Duration::from_secs(wait_s + 2));
+                    if f.contains("tamkhoa") {
+                        let raw_n = crate::text::extract_first_number(&f).unwrap_or(5);
+                        let wait_s = if f.contains("gio") || f.contains("tieng") {
+                            (raw_n * 3600 + 30).clamp(60, 7200)
+                        } else if f.contains("phut") {
+                            (raw_n * 60 + 15).clamp(30, 7200)
+                        } else {
+                            (raw_n + 5).clamp(15, 600)
+                        } as u64;
+                        fsm.set_state("COOLDOWN", &format!("Chờ hết tạm khóa {}s", wait_s));
+                        if let Some(b) = bridge.as_ref() {
+                            b.send_telemetry(&st, &fsm, &world, now_ms());
+                            b.send_event_raw("login_status", &notice);
+                        }
+                        need_reconnect_delay = Some(Duration::from_secs(wait_s));
+                        break;
+                    }
+                    if (f.contains("xincho") || f.contains("vuilongcho") || f.contains("vuilongdoi")) && f.contains("giay") {
+                        let wait_s = crate::text::extract_first_number(&f).unwrap_or(15).clamp(5, 60) as u64;
+                        need_reconnect_delay = Some(Duration::from_secs(wait_s + 3));
                         break;
                     }
                     match classify_create_char_dialog(&notice) {
@@ -370,6 +387,7 @@ async fn run_session_inner(
                     }
                     if st.map_id != last_map_id && !st.is_loading_map {
                         last_map_id = st.map_id;
+                        fsm.nav.on_map_loaded(st.map_id, now_ms());
                         if verbose {
                             println!("[{}] MAP {} '{}' ({},{})", cfg.cred.username, st.map_id, st.map_name, st.cx, st.cy);
                         }
@@ -392,10 +410,15 @@ async fn run_session_inner(
                         }
                         continue;
                     }
-                    if last_tick_at.elapsed() >= Duration::from_millis(200) {
+                    if last_tick_at.elapsed() >= Duration::from_millis(100) {
                         last_tick_at = Instant::now();
                         let tms = now_ms();
-                        let pkts = fsm.tick(&mut st, &world, &graph, tms);
+                        let mut pkts = Vec::new();
+                        if st.transport_pending && !st.transport_sent && tms >= st.transport_ready_at_ms {
+                            st.transport_sent = true;
+                            pkts.push(tx::transport_now());
+                        }
+                        pkts.extend(fsm.tick(&mut st, &world, &graph, tms));
                         if !pkts.is_empty() && conn.send_all(&pkts).await.is_err() {
                             need_reconnect_delay = Some(Duration::from_secs(5));
                             break;

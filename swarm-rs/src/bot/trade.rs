@@ -437,11 +437,9 @@ impl TradeEngine {
             out.push(OutboundMsg::trade_progress(&a.session_id, "arrived", 0, 0, 0, 0, ""));
         }
         if (st.cx - p.x).abs() > 35 || (st.cy - p.y).abs() > 35 {
-            if now_ms - self.last_move_at >= 700 {
+            if now_ms - self.last_move_at >= 180 {
                 self.last_move_at = now_ms;
-                st.cx = p.x;
-                st.cy = p.y;
-                pkts.push(tx::char_move(false, p.x, Some(p.y)));
+                crate::world::xmap::teleport_to(st, p.x, p.y, true, pkts);
             }
             self.status = format!("Áp sát {}", p.name);
             return;

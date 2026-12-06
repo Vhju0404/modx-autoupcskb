@@ -101,32 +101,40 @@ func (m *Manager) handleSwarmSessionExit(accountID, reason string) {
 	acc, exists := m.store.GetAccountByID(accountID)
 	m.mu.Lock()
 	var wasFarmerDesired bool
+	var didTransition bool
 	if rt, ok := m.runtimes[accountID]; ok {
-		if rt.Headless {
-			rt.Running = false
-			rt.Connected = false
-			rt.PID = 0
-			rt.HWND = 0
-			rt.RamMB = 0
-			rt.ActiveSessionID = ""
-			if rt.FSMState != "ERROR" {
-				if exists && (acc.Role == model.RoleStorage || acc.Role == model.RoleSupplier) {
-					rt.FSMState = "SLEEP_OFF"
-					rt.StatusText = "Ngủ đông chờ gọi"
-					delete(m.wokenHelpers, accountID)
-				} else if exists && acc.Role == model.RoleFarmer && m.desiredRunning[accountID] {
-					rt.FSMState = "IDLE"
-					rt.StatusText = "Phiên ẩn vừa thoát — Watchdog chuẩn bị mở lại..."
-					wasFarmerDesired = true
-				} else {
-					rt.FSMState = "IDLE"
-					rt.StatusText = "Đã dừng phiên ẩn"
-				}
+		if m.launching[accountID] || !rt.Running || !rt.Headless {
+			m.mu.Unlock()
+			return
+		}
+		if reason == "StoppedByControl" && model.NowUnixMs()-rt.StartedAt < 3000 {
+			m.mu.Unlock()
+			return
+		}
+		didTransition = true
+		rt.Running = false
+		rt.Connected = false
+		rt.PID = 0
+		rt.HWND = 0
+		rt.RamMB = 0
+		rt.ActiveSessionID = ""
+		if rt.FSMState != "ERROR" {
+			if exists && (acc.Role == model.RoleStorage || acc.Role == model.RoleSupplier) {
+				rt.FSMState = "SLEEP_OFF"
+				rt.StatusText = "Ngủ đông chờ gọi"
+				delete(m.wokenHelpers, accountID)
+			} else if exists && acc.Role == model.RoleFarmer && m.desiredRunning[accountID] {
+				rt.FSMState = "IDLE"
+				rt.StatusText = "Phiên ẩn vừa thoát — Watchdog chuẩn bị mở lại..."
+				wasFarmerDesired = true
+			} else {
+				rt.FSMState = "IDLE"
+				rt.StatusText = "Đã dừng phiên ẩn"
 			}
 		}
 	}
 	m.mu.Unlock()
-	if exists {
+	if exists && didTransition {
 		if wasFarmerDesired {
 			m.recordRestart(accountID)
 		}

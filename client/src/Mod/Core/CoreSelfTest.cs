@@ -98,12 +98,12 @@ namespace Mod.Core
                 && detour != null && detour.Count == 2 && detour[0].ToMap == 3
                 && recovered != null && recovered[0].ToMap == 2);
 
-            // 9. MapRouter.ComputePortalTarget: mep trai/phai + cong treo cao khong bi snapFloor lap vo han
+            // 9. MapRouter.ComputePortalTarget: mep trai/phai (maxX-4 / minX+4 chuan TeaMobi) + cong treo cao khong bi snapFloor lap vo han
             var leftPt = MapRouter.ComputePortalTarget(0, 200, 24, 360, false, false, 1200, 360);
             var rightPt = MapRouter.ComputePortalTarget(1176, 200, 1200, 360, false, false, 1200, 360);
             var airPt = MapRouter.ComputePortalTarget(500, 40, 560, 120, false, false, 1200, 360);
             check("MapRouter vat ly cong mep trai/phai & cong treo cao",
-                leftPt.x == 12 && rightPt.x == 1188 && airPt.y == 120);
+                leftPt.x == 20 && leftPt.y == 280 && rightPt.x == 1180 && airPt.y == 80 && airPt.y >= 40 && airPt.y <= 120);
 
             // 10. GameOps.ComputeStep chia buoc toi da 180px & hoi tu
             int cx = 100, cy = 300, hops = 0;
@@ -230,8 +230,8 @@ namespace Mod.Core
 
                 Char.ischangingMap = false;
                 r.MarkChangingMapByRouter(1000);
-                bool stillLockedBeforeTimeout = Char.ischangingMap && r.OwnsChangingMapFlag && !r.TryRecoverStaleChangingMap(4000);
-                bool clearedOnTimeout = r.TryRecoverStaleChangingMap(6500) && !Char.ischangingMap && !r.OwnsChangingMapFlag;
+                bool stillLockedBeforeTimeout = Char.ischangingMap && r.OwnsChangingMapFlag && !r.TryRecoverStaleChangingMap(6000);
+                bool clearedOnTimeout = r.TryRecoverStaleChangingMap(7100) && !Char.ischangingMap && !r.OwnsChangingMapFlag;
                 check("Hoi quy setChangingMapByRouter: giu co engine, tu xa co router sau timeout",
                     engineFlagPreserved && stillLockedBeforeTimeout && clearedOnTimeout);
             }
@@ -246,6 +246,37 @@ namespace Mod.Core
                 && Array.IndexOf(kaioBack[0].MenuHints, "move") >= 0;
             bool npcsCmdOk = ModHost.OnChatCommand("/npcs");
             check("Hoi quy menu 2 tang 48->45 ({3,0} + move) & lenh chat /npcs", kaio2StepOk && npcsCmdOk);
+
+            // 20. MapCapsule + TransportScr + tamkhoa + TilePathfinder BFS + SuspendPhysics
+            string[] fakeMaps = new string[112];
+            fakeMaps[5] = "Đảo Kame";
+            fakeMaps[21] = "Nhà Gôhan";
+            fakeMaps[24] = "Trạm tàu vũ trụ";
+            fakeMaps[102] = "Nhà Bunma";
+            fakeMaps[109] = "Rừng băng";
+            int capKame = MapCapsule.SelectBestCapsuleIndex(
+                new[] { "Về chỗ cũ", "Đảo Kame", "Rừng băng" },
+                new[] { "", "Trái đất", "Hành tinh Cold" },
+                fakeMaps, 0, 92, 5, 10, world, 1000, out int landKame);
+            bool disconnAndWaitOk = !SessionGuard.IsInWorldScreenState(true, false, true, false, isConnected: false)
+                && SessionGuard.IsInWorldScreenState(false, false, true, false, isConnected: true, isTransportScr: true)
+                && SessionGuard.ClassifyNotice("Tài khoản này đã bị tạm khóa 7 phút.") == NoticeKind.CooldownWait
+                && SessionGuard.ParseWaitSeconds("Tài khoản này đã bị tạm khóa 7 phút.") == 435;
+            const int cw = 20, ch = 22;
+            int[] ctypes = new int[cw * ch];
+            for (int x = 0; x <= 9; x++)
+                for (int y = 14; y < ch; y++)
+                    ctypes[y * cw + x] = TileMap.T_SOLIDGROUND | TileMap.T_TOP;
+            for (int x = 10; x < cw; x++) ctypes[18 * cw + x] = TileMap.T_TOP | TileMap.T_SOLIDGROUND;
+            bool cliffOk = TilePathfinder.TryComputeNextHop(cw, ch, ctypes, 228, 336, 400, 432, 96, out int cnx, out int cny, out bool cdone)
+                && !cdone && System.Math.Abs(cny - 336) <= 24 && cnx > 228;
+            GameOps.ResetMapMoveCounters();
+            GameOps.SuspendPhysicsFor(260L, 1000L);
+            bool physOk = GameOps.IsPhysicsSuspended(1150L) && !GameOps.IsPhysicsSuspended(1300L);
+            var hop96 = GameOps.ComputeClampedHop(828, 144, 20, 336, 96, 1200, 600);
+            GameOps.ResetMapMoveCounters();
+            check("Hoi quy CSKB Core: Capsule + TransportScr + tamkhoa + BFS vuong goc + SuspendPhysics",
+                capKame == 1 && landKame == 5 && disconnAndWaitOk && cliffOk && physOk && !hop96.arrived && hop96.nx == 732 && hop96.ny == 240);
         }
     }
 }

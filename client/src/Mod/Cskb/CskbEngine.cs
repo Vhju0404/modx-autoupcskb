@@ -23,9 +23,14 @@ namespace Mod.Cskb
         private bool _syncedAfterLogin;
         private bool _hadTradeLastTick;
         private HelperPostMode _helperMode = HelperPostMode.IdleAwake;
+        private static readonly int[] BasicAttackSkillIds = { 0, 2, 4, 1, 3, 5, 9, 17 };
         private long _helperModeAt, _farmerWaitAt, _deadAt, _beanAt, _maydoAt, _tdltAt, _pickAt, _atkAt, _moveAt, _tradeReqAt, _chestAt, _zoneSwAt, _nudgeAt, _santaAt;
         private bool _farmerWaitingNext, _sleepSynced, _waitingQuietZone;
         private int _nudgeDir = 1;
+        private int _mobTrackId = -1;
+        private long _mobTrackHp;
+        private int _mobStaleHits;
+        private readonly Dictionary<int, long> _mobIgnoreUntil = new Dictionary<int, long>(8);
         private readonly MyVector _emptyVec = new MyVector();
         private readonly MyVector _targetVec = new MyVector();
 
@@ -184,6 +189,11 @@ namespace Mod.Cskb
 
         public void Tick(long now)
         {
+            if (GameCanvas.currentScreen is TransportScr && Session_ME.gI().isConnected())
+            {
+                SetState("FARM_NAV", "Đang bay tàu vũ trụ...");
+                return;
+            }
             if (!GameOps.InGame) { SetState("INIT_SYNC", "Đang vào game..."); return; }
             if (!_syncedAfterLogin && _bridge.IsConnected)
             {
@@ -299,7 +309,7 @@ namespace Mod.Cskb
                 return;
             }
 
-            if (Config.AutoBuyTdlt && !HasBuffIcon(CskbRuntimeConfig.IconTdltBuff) && !HasTdltInBag(me) && me.luong >= 10)
+            if (Config.AutoBuyTdlt && !HasBuffIcon(CskbRuntimeConfig.IconTdltBuff) && !HasTdltInBag(me) && me.luong >= 10 && CountFreeSlots(me.arrItemBag) > 0)
             {
                 TickSantaBuyTdlt(me, now);
                 return;
@@ -318,6 +328,14 @@ namespace Mod.Cskb
                 _zoneSwAt = now;
                 Service.gI().requestChangeZone(wantZone, -1);
                 SetState("FARM_NAV", "Vào khu K" + wantZone);
+                return;
+            }
+            if (wantZone < 0 && HasHostileBossInZone(me) && now - _zoneSwAt >= 5000L)
+            {
+                _zoneSwAt = now;
+                _waitingQuietZone = true;
+                Service.gI().openUIZone();
+                SetState("FARM_NAV", "Có Boss -> đổi khu vắng");
                 return;
             }
             if (CskbRuntimeConfig.IsFutureMap(TileMap.mapID))
@@ -344,7 +362,7 @@ namespace Mod.Cskb
 
             if (TryPickCskb(me, now)) { SetState("FARM_GRIND", "Nhặt CSKB (380) · K" + TileMap.zoneID); return; }
 
-            Mob target = FindMob(me, Config.SkipSuperMob);
+            Mob target = FindMob(me, Config.SkipSuperMob, now);
             if (target != null)
             {
                 AttackMob(me, target, now);
@@ -373,7 +391,7 @@ namespace Mod.Cskb
             Npc santa = GameOps.FindNpc(CskbRuntimeConfig.NpcSanta);
             if (santa != null && (System.Math.Abs(me.cx - santa.cx) > 40 || System.Math.Abs(me.cy - santa.cy) > 55))
             {
-                if (now - _moveAt >= 600L) { _moveAt = now; GameOps.MoveTo(santa.cx, santa.cy, true); }
+                if (now - _moveAt >= 180L) { _moveAt = now; GameOps.TeleportTo(santa.cx, santa.cy, snapFloor: true, maxHopPx: 96); }
                 SetState("BUY_TDLT", "Lại gần Santa");
                 return;
             }
@@ -381,7 +399,11 @@ namespace Mod.Cskb
             {
                 _santaAt = now;
                 if (GameCanvas.panel?.isShow == true) Service.gI().buyItem(3, Config.TdltItemId, 0);
-                else if (GameCanvas.menu?.showMenu == true) Service.gI().confirmMenu(CskbRuntimeConfig.NpcSanta, 0);
+                else if (GameCanvas.menu?.showMenu == true)
+                {
+                    if (!GameOps.SelectMenuContains("cuahang", "shop"))
+                        Service.gI().confirmMenu(CskbRuntimeConfig.NpcSanta, 0);
+                }
                 else Service.gI().openMenu(CskbRuntimeConfig.NpcSanta);
             }
             SetState("BUY_TDLT", "Mua TĐLT tại Santa");
@@ -403,31 +425,109 @@ namespace Mod.Cskb
             if (best == null) return false;
             if (System.Math.Abs(me.cx - best.xEnd) > 55 || System.Math.Abs(me.cy - best.yEnd) > 55)
             {
-                if (now - _moveAt >= 350L) { _moveAt = now; GameOps.MoveTo(best.xEnd, best.yEnd, true); }
+                if (now - _moveAt >= 180L) { _moveAt = now; GameOps.TeleportTo(best.xEnd, best.yEnd, snapFloor: true, maxHopPx: 96); }
                 return true;
             }
             if (now - _pickAt >= 280L) { _pickAt = now; Service.gI().pickItem(best.itemMapID); }
             return true;
         }
 
+        public static bool ShouldSnapFloor(int targetY, int floorY)
+            => floorY > 0 && System.Math.Abs(floorY - targetY) <= 24;
+
+        private static Skill ChooseAttackSkill(Char me, long gameNow)
+        {
+            if (me?.vSkill == null) return me?.myskill;
+            for (int p = 0; p < BasicAttackSkillIds.Length; p++)
+            {
+                int wantId = BasicAttackSkillIds[p];
+                for (int i = 0; i < me.vSkill.size(); i++)
+                {
+                    if (me.vSkill.elementAt(i) is Skill s && s.template != null && s.template.id == wantId && IsSkillReady(me, s, gameNow))
+                        return s;
+                }
+            }
+            for (int i = 0; i < me.vSkill.size(); i++)
+            {
+                if (me.vSkill.elementAt(i) is Skill s && s.template != null && s.template.type == 1 && IsSkillReady(me, s, gameNow))
+                    return s;
+            }
+            return me.myskill;
+        }
+
+        private static bool IsSkillReady(Char me, Skill s, long gameNow)
+        {
+            if (s == null || s.template == null) return false;
+            if (gameNow - s.lastTimeUseThisSkill < System.Math.Max(150, s.coolDown)) return false;
+            long needMp = s.template.manaUseType == 1 ? (me.cMPFull * s.manaUse) / 100L : s.manaUse;
+            return me.cMP >= needMp;
+        }
+
         private void AttackMob(Char me, Mob m, long now)
         {
-            if (System.Math.Abs(me.cx - m.x) > 75 || System.Math.Abs(me.cy - m.y) > 75)
+            if (me.isFreez || me.blindEff || me.sleepEff) return;
+            long gameNow = mSystem.currentTimeMillis();
+            Skill s = ChooseAttackSkill(me, gameNow);
+            Skill rangeSkill = s ?? me.myskill;
+            int rx = rangeSkill != null ? System.Math.Clamp(rangeSkill.dx - 8, 32, 96) : 48;
+            int ry = rangeSkill != null ? System.Math.Clamp(rangeSkill.dy - 8, 32, 72) : 48;
+            if (System.Math.Abs(me.cx - m.x) > rx || System.Math.Abs(me.cy - m.y) > ry)
             {
-                if (now - _moveAt >= 400L) { _moveAt = now; GameOps.MoveTo(m.x, m.y, true); }
-                return;
+                if (now - _moveAt >= 165L)
+                {
+                    _moveAt = now;
+                    bool snap = ShouldSnapFloor(m.y, GameOps.FindFloorY(m.x, m.y));
+                    GameOps.TeleportTo(m.x, m.y, snapFloor: snap, maxHopPx: 96);
+                }
+                if (System.Math.Abs(me.cx - m.x) > rx || System.Math.Abs(me.cy - m.y) > ry)
+                    return;
             }
-            if (now - _atkAt < 350L) return;
+            if (s == null || now - _atkAt < 200L) return;
+            if (_mobTrackId == m.mobId)
+            {
+                if (m.hp < _mobTrackHp) { _mobTrackHp = m.hp; _mobStaleHits = 0; }
+                else if (++_mobStaleHits == 4)
+                {
+                    Service.gI().selectSkill(s.template.id);
+                    GameOps.TeleportTo(m.x, m.y, snapFloor: false, maxHopPx: 96);
+                }
+                else if (_mobStaleHits >= 10)
+                {
+                    _mobIgnoreUntil[m.mobId] = now + 8000L;
+                    _mobTrackId = -1;
+                    _mobStaleHits = 0;
+                    return;
+                }
+            }
+            else
+            {
+                _mobTrackId = m.mobId;
+                _mobTrackHp = m.hp;
+                _mobStaleHits = 0;
+            }
             _atkAt = now;
             me.cdir = m.x >= me.cx ? 1 : -1;
             me.mobFocus = m;
+            if (me.myskill != s) { me.myskill = s; Service.gI().selectSkill(s.template.id); }
+            s.lastTimeUseThisSkill = gameNow;
             _targetVec.removeAllElements();
             _targetVec.addElement(m);
             _emptyVec.removeAllElements();
             Service.gI().sendPlayerAttack(_targetVec, _emptyVec, 1);
         }
 
-        private static Mob FindMob(Char me, bool skipSuper)
+        private static bool HasHostileBossInZone(Char me)
+        {
+            if (me == null || GameScr.vCharInMap == null) return false;
+            for (int i = 0; i < GameScr.vCharInMap.size(); i++)
+            {
+                if (GameScr.vCharInMap.elementAt(i) is Char c && c != me && c.charID < 0 && !c.isDie && c.cHP > 0 && c.cTypePk == 5)
+                    return true;
+            }
+            return false;
+        }
+
+        private Mob FindMob(Char me, bool skipSuper, long now)
         {
             if (GameScr.vMob == null) return null;
             Mob best = null;
@@ -437,6 +537,7 @@ namespace Mod.Cskb
                 if (GameScr.vMob.elementAt(i) is Mob m && m.hp > 0 && m.status != 0 && m.status != 1 && !m.isMobMe)
                 {
                     if (skipSuper && m.levelBoss > 0) continue;
+                    if (_mobIgnoreUntil.TryGetValue(m.mobId, out long until) && until > now) continue;
                     int d = System.Math.Abs(me.cx - m.x) + System.Math.Abs(me.cy - m.y);
                     if (d < bestD) { bestD = d; best = m; }
                 }

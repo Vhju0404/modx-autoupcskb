@@ -21,11 +21,15 @@ namespace Mod.Cskb
                 bool overflow = CskbTradeEngine.VerifyOfferPure(380, 600, 999, new[] { (380, 500) }, out _, out _);
                 check("Cskb.VerifyPartnerOfferGuards", okValid && qty == 500 && !badItem && !overflow);
 
-                // 3. Future map set + handshake signature
+                // 3. Future map set + handshake signature + action=0 auto-accept + flying mob no floor snap
                 string sig = CskbBridge.ComputeSessionSig("acc_cskb_1");
-                check("Cskb.FutureMapsAndSig",
+                bool acceptPartner = te.TryDecideAcceptInvite(7777, out int accId) && accId == 7777;
+                bool rejectStranger = !te.TryDecideAcceptInvite(9999, out _);
+                bool snapOk = !CskbEngine.ShouldSnapFloor(120, 360) && CskbEngine.ShouldSnapFloor(350, 360);
+                check("Cskb.FutureMapsSigAcceptAndSnap",
                     CskbRuntimeConfig.IsFutureMap(92) && !CskbRuntimeConfig.IsFutureMap(5) &&
-                    sig.Length == 16 && CskbBridge.ComputeSessionSig("acc_cskb_1") == sig);
+                    sig.Length == 16 && CskbBridge.ComputeSessionSig("acc_cskb_1") == sig &&
+                    acceptPartner && rejectStranger && snapOk);
             };
         }
     }

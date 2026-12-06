@@ -117,8 +117,25 @@ namespace Mod.Cskb
             Abort(string.IsNullOrEmpty(reason) ? "Hủy theo lệnh QLTK" : reason, false);
         }
 
+        public bool TryDecideAcceptInvite(int inviterCharId, out int acceptCharId)
+        {
+            acceptCharId = 0;
+            if (!ShouldAcceptIncomingTrade(inviterCharId)) return false;
+            acceptCharId = inviterCharId;
+            return true;
+        }
+
         public void OnTradeEvent(sbyte action, int playerId, int friendMoney)
         {
+            if (action == 0)
+            {
+                if (TryDecideAcceptInvite(playerId, out int acceptId))
+                {
+                    try { GameCanvas.endDlg(); } catch { }
+                    try { Service.gI().giaodich(1, acceptId, -1, -1); } catch { }
+                }
+                return;
+            }
             if (action == 1)
             {
                 if (_active == null || !ShouldAcceptIncomingTrade(playerId)) { ForceClosePanel(true); return; }
@@ -320,7 +337,7 @@ namespace Mod.Cskb
             Char me = GameOps.Me;
             if (me != null && (System.Math.Abs(me.cx - partner.cx) > 35 || System.Math.Abs(me.cy - partner.cy) > 35))
             {
-                if (now - _lastTeleAt >= 700L) { _lastTeleAt = now; GameOps.MoveTo(partner.cx, partner.cy, true); }
+                if (now - _lastTeleAt >= 180L) { _lastTeleAt = now; GameOps.TeleportTo(partner.cx, partner.cy, snapFloor: true, maxHopPx: 96); }
                 _status = "Áp sát " + partner.cName;
                 return;
             }

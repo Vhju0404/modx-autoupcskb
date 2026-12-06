@@ -9,18 +9,62 @@ namespace Mod.Core
     /// </summary>
     public static class GameOps
     {
+        private static long lastResetPointAtMs;
+        private static int resetPointCountOnMap;
+        private static long suspendPhysicsUntilMs;
+
+        public static int ResetPointCountOnMap => resetPointCountOnMap;
+        public static void NotifyResetPoint()
+        {
+            lastResetPointAtMs = Environment.TickCount64;
+            resetPointCountOnMap++;
+            suspendPhysicsUntilMs = 0;
+        }
+        public static void ResetMapMoveCounters()
+        {
+            resetPointCountOnMap = 0;
+            lastResetPointAtMs = 0;
+            suspendPhysicsUntilMs = 0;
+        }
+        public static bool IsResetPointSettling(long nowMs)
+            => lastResetPointAtMs > 0 && nowMs - lastResetPointAtMs < 350L;
+        public static void SuspendPhysicsFor(long durationMs, long nowMs = 0)
+        {
+            long t = nowMs > 0 ? nowMs : Environment.TickCount64;
+            suspendPhysicsUntilMs = t + System.Math.Max(0L, durationMs);
+        }
+        public static bool IsPhysicsSuspended(long nowMs = 0)
+        {
+            long until = suspendPhysicsUntilMs;
+            if (until <= 0) return false;
+            long t = nowMs > 0 ? nowMs : Environment.TickCount64;
+            return t < until;
+        }
+        public static (int nx, int ny, bool arrived) ComputeClampedHop(int curX, int curY, int dstX, int dstY, int maxHopPx, int maxW, int maxH)
+        {
+            int hop = System.Math.Clamp(maxHopPx, 24, 144);
+            int nx = System.Math.Clamp(System.Math.Clamp(dstX, curX - hop, curX + hop), 2, maxW);
+            int ny = System.Math.Clamp(System.Math.Clamp(dstY, curY - hop, curY + hop), 2, maxH);
+            return (nx, ny, nx == dstX && ny == dstY);
+        }
+
         public static Char Me => Char.myCharz();
 
-        public static bool InGame
+        public static bool IsInWorldSession
         {
             get
             {
                 Char me = Char.myCharz();
                 return GameCanvas.currentScreen == GameScr.instance
+                    && Session_ME.gI().isConnected()
                     && me != null
-                    && !string.IsNullOrEmpty(me.cName)
-                    && !Char.isLoadingMap;
+                    && !string.IsNullOrEmpty(me.cName);
             }
+        }
+
+        public static bool InGame
+        {
+            get => IsInWorldSession && !Char.isLoadingMap;
         }
 
         public static bool IsDead
@@ -105,6 +149,13 @@ namespace Mod.Core
             if (!ActionGate.TryPass(ActionChannel.Item)) return false;
             Service.gI().useItem(0, 1, (sbyte)bagIndex, -1);
             return true;
+        }
+
+        public static int FindCapsuleBagIndex()
+        {
+            int special = FindBagIndexByTemplate(MapCapsule.SpecialCapsuleId);
+            if (special >= 0) return special;
+            return FindBagIndexByTemplate(MapCapsule.NormalCapsuleId);
         }
 
         public static bool UseItemByTemplate(int templateId)
@@ -210,6 +261,19 @@ namespace Mod.Core
         public static int ComputeSafeStepY(int rawY, int surfaceY, bool isFinalExact, bool isAirMap)
             => (!isFinalExact && !isAirMap && surfaceY > 0 && surfaceY < rawY) ? surfaceY : rawY;
 
+        /// <summary>
+        /// Giới hạn bước Y không bao giờ nhảy vượt quá maxStepPx so với curY (tránh RESET_POINT trên map nhiều tầng
+        /// như Căn cứ Raspberry 71 hay Thung lũng chết 73 khi FindFloorY(nx, 24) bắt nhầm mái trần phía trên).
+        /// </summary>
+        public static int ComputeBoundedStepY(int curY, int rawY, int surfaceY, int maxStepPx, bool isFinalExact, bool isAirMap)
+        {
+            int step = System.Math.Max(24, maxStepPx);
+            int y = rawY;
+            if (!isFinalExact && !isAirMap && surfaceY > 0 && surfaceY < rawY && curY - surfaceY <= step)
+                y = surfaceY;
+            return System.Math.Clamp(y, curY - step, curY + step);
+        }
+
         public static bool MoveToward(int targetX, int targetY, int maxStepPx = 180, bool snapFloor = false, bool exact = false)
         {
             Char me = Me;
@@ -226,11 +290,16 @@ namespace Mod.Core
             bool isAir = TileMap.isInAirMap();
             if (!isFinalExact && TileMap.pxh > 48 && !isAir)
             {
-                if (snapFloor) ny = FindFloorY(nx, System.Math.Max(24, System.Math.Min(me.cy, dstY) - 48));
+                if (snapFloor)
+                {
+                    int snapY = FindFloorY(nx, System.Math.Max(24, System.Math.Min(me.cy, dstY) - 48));
+                    ny = System.Math.Clamp(snapY, me.cy - System.Math.Clamp(maxStepPx, 48, 360), me.cy + System.Math.Clamp(maxStepPx, 48, 360));
+                }
                 else
                 {
                     int surf = System.Math.Min(FindFloorY(nx, 24), FindFloorY((me.cx + nx) / 2, 24));
-                    ny = AlignStepYAboveSolidTop(ComputeSafeStepY(ny, surf, false, false), TileMap.tileTypeAt(nx, ny, TileMap.T_TOP));
+                    int safeY = ComputeBoundedStepY(me.cy, ny, surf, System.Math.Clamp(maxStepPx, 48, 360), false, false);
+                    ny = AlignStepYAboveSolidTop(safeY, TileMap.tileTypeAt(nx, safeY, TileMap.T_TOP));
                 }
             }
             me.cx = nx;
@@ -242,6 +311,115 @@ namespace Mod.Core
 
         public static bool MoveTo(int targetX, int targetY, bool snapFloor = true)
             => MoveToward(targetX, targetY, 180, snapFloor);
+
+        /// <summary>
+        /// Dịch chuyển tốc độ cao chuẩn TeaMobi v250 (chặn nhảy > 220px gây RESET_POINT):
+        /// nếu cách đích > 220px thì lướt từng bước 220px (né vách đá bằng ComputeSafeStepY, trả false để tick kế tiếp đi nốt);
+        /// khi còn <= 220px thì đáp thẳng đích bằng 3-shot settle (x,y)->(x,y+1)->(x,y) và trả true.
+        /// </summary>
+        public static bool TeleportTo(int targetX, int targetY, bool snapFloor = false, int maxHopPx = 96)
+        {
+            Char me = Me;
+            if (!InGame || me == null) return false;
+            if (me.statusMe == 16) return false;
+            int maxW = System.Math.Max(20, TileMap.pxw - 2);
+            int maxH = System.Math.Max(20, TileMap.pxh - 2);
+            int dstX = System.Math.Clamp(targetX, 2, maxW);
+            bool isAir = TileMap.isInAirMap();
+            int dstY = (snapFloor && !isAir && TileMap.pxh > 48)
+                ? System.Math.Clamp(FindFloorY(dstX, targetY), 2, maxH)
+                : System.Math.Clamp(targetY, 2, maxH);
+
+            me.currentMovePoint = null;
+            me.cvx = 0;
+            me.cvy = 0;
+            me.cp1 = 0;
+            me.cp2 = 0;
+            me.cp3 = 0;
+            int dx = dstX - me.cx;
+            int dy = dstY - me.cy;
+            int adx = System.Math.Abs(dx);
+            int ady = System.Math.Abs(dy);
+            if (adx == 0 && ady == 0)
+            {
+                SuspendPhysicsFor(260L);
+                me.statusMe = 1;
+                if (me.cx == me.cxSend && me.cy == me.cySend)
+                    me.cxSend = me.cx > 2 ? me.cx - 1 : me.cx + 1;
+                Service.gI().charMove();
+                return true;
+            }
+            if (!ActionGate.TryPass(ActionChannel.Move)) return false;
+
+            int effectiveHop = System.Math.Clamp(maxHopPx, 36, 120);
+            if (resetPointCountOnMap >= 2)
+                effectiveHop = System.Math.Min(effectiveHop, 48);
+            int MaxSafeHopPx = effectiveHop;
+            if (me.cy > maxH || me.cx > maxW)
+            {
+                int escX = me.cx > maxW ? System.Math.Max(maxW, me.cx - MaxSafeHopPx) : me.cx;
+                int escY = me.cy > maxH ? System.Math.Max(maxH, me.cy - MaxSafeHopPx) : me.cy;
+                me.cdir = escX >= me.cx ? 1 : -1;
+                me.cx = escX;
+                me.cy = escY;
+                me.statusMe = 1;
+                SuspendPhysicsFor(260L);
+                Service.gI().charMove();
+                return false;
+            }
+            if (!isAir && TileMap.types != null && TileMap.tmw > 0 && TileMap.tmh > 0
+                && TilePathfinder.TryComputeNextHop(TileMap.tmw, TileMap.tmh, TileMap.types, me.cx, me.cy, dstX, dstY, MaxSafeHopPx, out int bfsX, out int bfsY, out bool bfsReached))
+            {
+                if (!bfsReached)
+                {
+                    (int nxBfs, int nyBfs, _) = ComputeClampedHop(me.cx, me.cy, bfsX, bfsY, MaxSafeHopPx, maxW, maxH);
+                    me.cdir = nxBfs >= me.cx ? 1 : -1;
+                    me.cx = nxBfs;
+                    me.cy = nyBfs;
+                    me.statusMe = 1;
+                    SuspendPhysicsFor(260L);
+                    Service.gI().charMove();
+                    return false;
+                }
+            }
+            else if (adx > MaxSafeHopPx || ady > MaxSafeHopPx)
+            {
+                int nx = System.Math.Clamp(me.cx + System.Math.Clamp(dx, -MaxSafeHopPx, MaxSafeHopPx), 2, maxW);
+                int ny = System.Math.Clamp(me.cy + System.Math.Clamp(dy, -MaxSafeHopPx, MaxSafeHopPx), 2, maxH);
+                if (!isAir && TileMap.pxh > 48)
+                {
+                    if (snapFloor)
+                    {
+                        int snapY = FindFloorY(nx, System.Math.Max(24, System.Math.Min(me.cy, dstY) - 48));
+                        ny = System.Math.Clamp(snapY, me.cy - MaxSafeHopPx, me.cy + MaxSafeHopPx);
+                    }
+                    else
+                    {
+                        int surf = System.Math.Min(FindFloorY(nx, 24), FindFloorY((me.cx + nx) / 2, 24));
+                        int safeY = ComputeBoundedStepY(me.cy, ny, surf, MaxSafeHopPx, false, false);
+                        ny = AlignStepYAboveSolidTop(safeY, TileMap.tileTypeAt(nx, safeY, TileMap.T_TOP));
+                    }
+                }
+                me.cdir = nx >= me.cx ? 1 : -1;
+                me.cx = nx;
+                me.cy = System.Math.Clamp(ny, 2, maxH);
+                me.statusMe = 1;
+                SuspendPhysicsFor(260L);
+                Service.gI().charMove();
+                return false;
+            }
+
+            (int finX, int finY, bool arrived) = ComputeClampedHop(me.cx, me.cy, dstX, dstY, MaxSafeHopPx, maxW, maxH);
+            me.cdir = finX >= me.cx ? 1 : -1;
+            me.cx = finX;
+            me.cy = finY;
+            me.statusMe = 1;
+            SuspendPhysicsFor(260L);
+            if (me.cx == me.cxSend && me.cy == me.cySend)
+                me.cxSend = me.cx > 2 ? me.cx - 1 : me.cx + 1;
+            Service.gI().charMove();
+            return arrived;
+        }
 
         public static Npc FindNpc(int templateId)
         {
@@ -274,12 +452,13 @@ namespace Mod.Core
             Char me = Me;
             if (!InGame || me == null || npc == null) return false;
             int dist = System.Math.Abs(me.cx - npc.cx) + System.Math.Abs(me.cy - npc.cy);
-            if (dist > 70)
+            if (dist > 60)
             {
-                MoveToward(npc.cx, npc.cy, 180, snapFloor: true);
+                TeleportTo(npc.cx, npc.cy, snapFloor: true);
                 return false;
             }
             if (!ActionGate.TryPass(ActionChannel.Npc)) return false;
+            me.npcFocus = npc;
             Service.gI().openMenu(npc.template != null ? npc.template.npcTemplateId : npc.npcId);
             return true;
         }
