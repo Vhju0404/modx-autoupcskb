@@ -456,6 +456,9 @@ public sealed class Win32Host
         if (dibPresenter != null) { dibPresenter.Present(clientW, clientH); return; }
     }
 
+    public int ClientWidth => clientW;
+    public int ClientHeight => clientH;
+
     public void ResizeWindow(int w, int h)
     {
         w = System.Math.Clamp(w, 120, 1600);

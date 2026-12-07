@@ -2542,7 +2542,8 @@ public class GameCanvas : IActionListener
 				metrics.AddOperation("paint-info1", System.Diagnostics.Stopwatch.GetTimestamp() - stageStart);
 				stageStart = System.Diagnostics.Stopwatch.GetTimestamp();
 			}
-			GameScr.info2.paint(g);
+			if (!ModKit.EcoRender.HideWorldChat)
+				GameScr.info2.paint(g);
 			if (metrics != null)
 			{
 				metrics.AddOperation("paint-info2", System.Diagnostics.Stopwatch.GetTimestamp() - stageStart);

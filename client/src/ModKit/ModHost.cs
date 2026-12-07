@@ -158,6 +158,13 @@ namespace ModKit
 
             if (!cmd.StartsWith("/", StringComparison.Ordinal)) return false;
             string low = cmd.ToLowerInvariant();
+            if (low == "/chat" || low == "/ctg")
+            {
+                EcoRender.HideWorldChat = !EcoRender.HideWorldChat;
+                if (EcoRender.HideWorldChat) GameScr.info2?.hide();
+                Notify(EcoRender.HideWorldChat ? "Đã ẩn Chat Thế Giới" : "Đã hiện Chat Thế Giới");
+                return true;
+            }
             if (low == "/hud")
             {
                 ModConfig.ShowHud = !ModConfig.ShowHud;
@@ -403,7 +410,7 @@ namespace ModKit
                 }
 
                 if (ModConfig.ShowHud)
-                    DrawBaseOverlay(g);
+                    ModHudRenderer.Draw(g, measuredFps);
 
                 for (int i = 0; i < Plugins.Count; i++)
                     try { Plugins[i].OnDrawHud(g); } catch { }
@@ -427,56 +434,6 @@ namespace ModKit
             try { GameScr.info1?.addInfo(text, 0); }
             catch { }
             finally { suppressInfoHook = prev; }
-        }
-
-        private static void DrawBaseOverlay(mGraphics g)
-        {
-            if (GameCanvas.currentDialog != null ||
-                (GameCanvas.menu != null && GameCanvas.menu.showMenu) ||
-                (GameCanvas.panel != null && GameCanvas.panel.isShow))
-                return;
-
-            int fps = measuredFps > 0 ? measuredFps : ModConfig.TargetFps;
-            string spd = ModConfig.GameSpeed.ToString("0.#", CultureInfo.InvariantCulture);
-            Char me = Char.myCharz();
-            bool inGame = GameCanvas.currentScreen == GameScr.instance && me != null && !string.IsNullOrEmpty(me.cName);
-            if (!inGame) return;
-
-            string line1 = $"{me.cName} | {TileMap.mapName} [{TileMap.mapID}] K{TileMap.zoneID} ({me.cx},{me.cy})";
-            string tag = ModConfig.Paused ? " [PAUSE]" : (EcoRender.Mode != EcoMode.Full ? $" [{EcoRender.Mode}]" : "");
-            string line2 = $"SM:{FormatCompact(me.cPower)} HP:{FormatCompact(me.cHP)}/{FormatCompact(me.cHPFull)} KI:{FormatCompact(me.cMP)}/{FormatCompact(me.cMPFull)} | x{spd} {fps}FPS{tag}";
-            int hudY = (Char.vItemTime != null && Char.vItemTime.size() > 0) ? 70 : 36;
-            if (EcoRender.IsMapOnly)
-            {
-                g.setColor(0x0D131C);
-                g.fillRect(2, hudY, System.Math.Min(GameCanvas.w - 4, 376), 31);
-                g.setColor(0x28384A);
-                g.drawRect(2, hudY, System.Math.Min(GameCanvas.w - 4, 376), 31);
-                DrawOutlined(g, mFont.tahoma_7b_yellow, line1, 5, hudY + 2);
-                DrawOutlined(g, mFont.tahoma_7b_white, line2, 5, hudY + 11);
-                if (!string.IsNullOrEmpty(HudStatus))
-                    (mFont.tahoma_7_blue1 ?? mFont.tahoma_7_white)?.drawString(g, HudStatus, 5, hudY + 20, 0);
-                return;
-            }
-            DrawOutlined(g, mFont.tahoma_7b_yellow, line1, 5, hudY + 2);
-            DrawOutlined(g, mFont.tahoma_7b_white, line2, 5, hudY + 12);
-            if (!string.IsNullOrEmpty(HudStatus))
-                DrawOutlined(g, mFont.tahoma_7b_green, HudStatus, 5, hudY + 22);
-        }
-
-        private static void DrawOutlined(mGraphics g, mFont font, string text, int x, int y)
-        {
-            if (string.IsNullOrEmpty(text)) return;
-            mFont.tahoma_7b_dark?.drawString(g, text, x + 1, y + 1, 0);
-            (font ?? mFont.tahoma_7b_white)?.drawString(g, text, x, y, 0);
-        }
-
-        private static string FormatCompact(long v)
-        {
-            if (v >= 1_000_000_000L) return (v / 1_000_000_000.0).ToString("0.00", CultureInfo.InvariantCulture) + "B";
-            if (v >= 1_000_000L) return (v / 1_000_000.0).ToString("0.00", CultureInfo.InvariantCulture) + "M";
-            if (v >= 100_000L) return (v / 1_000.0).ToString("0.0", CultureInfo.InvariantCulture) + "K";
-            return v.ToString("#,0", CultureInfo.InvariantCulture);
         }
     }
 }

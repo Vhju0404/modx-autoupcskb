@@ -304,6 +304,11 @@ public class Info : IActionListener
 		}
 		if (cInfo != null)
 		{
+			if (ModKit.EcoRender.HideWorldChat)
+			{
+				GameScr.info2.cmdChat = null;
+				return;
+			}
 			infoItem.charInfo = cInfo;
 			infoItem.isChatServer = isChatServer;
 			GameCanvas.panel.addChatMessage(infoItem);

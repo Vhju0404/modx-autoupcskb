@@ -112,6 +112,20 @@ namespace Mod.Cskb
                 ModConfig.ApplyPatch(new System.Collections.Generic.Dictionary<string, string> { { "windowW", "160" }, { "windowH", "110" } });
                 bool miniOk = ModConfig.WindowWidth == 160 && ModConfig.WindowHeight == 110;
                 check("Cskb.EcoRestoreAndMiniClamp", ecoRestored && miniOk);
+
+                // 9. Responsive HUD layouts across Micro / Compact / Wide / Blackout + HideWorldChat flush-right & R-clearance
+                var lMicro = ModHudRenderer.ComputeLayout(300, 195, 160, 110, false, true);
+                var lCompact = ModHudRenderer.ComputeLayout(300, 195, 300, 195, false, true);
+                var lCompactChat = ModHudRenderer.ComputeLayout(300, 195, 300, 195, false, false);
+                var lWide = ModHudRenderer.ComputeLayout(720, 450, 720, 450, false, true);
+                var lBlack = ModHudRenderer.ComputeLayout(300, 195, 300, 195, true, true);
+                bool hudOk = EcoRender.HideWorldChat
+                    && lMicro.Tier == HudTier.Micro && lMicro.X >= 145 && lMicro.X + lMicro.W <= 300 - 2
+                    && lCompact.Tier == HudTier.Compact && lCompact.X >= 145 && lCompact.X + lCompact.W <= 300 - 2 && lCompact.W >= 148
+                    && lCompactChat.Tier == HudTier.Compact && lCompactChat.X + lCompactChat.W <= 300 - 40
+                    && lWide.Tier == HudTier.Wide && lWide.X >= 145 && lWide.X + lWide.W <= 720 - 2
+                    && lBlack.X > 0 && lBlack.Y > 0 && lBlack.X + lBlack.W < 300;
+                check("Cskb.ResponsiveHudLayouts", hudOk);
             };
         }
     }

@@ -12,6 +12,7 @@ mkdir "%STAGE%\game" >nul 2>&1
 copy /y ModX_HTeam_AutoUpCSKB.exe "%STAGE%\" >nul
 copy /y HDSD.md "%STAGE%\" >nul
 copy /y README.md "%STAGE%\" >nul
+copy /y CHANGELOG.md "%STAGE%\" >nul
 copy /y game\NroClient250.exe "%STAGE%\game\" >nul
 copy /y game\nro-swarm.exe "%STAGE%\game\" >nul
 robocopy game\assets "%STAGE%\game\assets" /E /NFL /NDL /NJH /NJS /NC /NS >nul

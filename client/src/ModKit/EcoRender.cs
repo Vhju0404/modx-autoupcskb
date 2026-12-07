@@ -20,6 +20,7 @@ namespace ModKit
         public static volatile EcoMode Mode = EcoMode.Full;
         public static volatile bool MuteAudio = false;
         public static volatile bool MaskCredentials = false;
+        public static volatile bool HideWorldChat = true;
 
         public static bool IsBlackout => Mode == EcoMode.Blackout;
         public static bool IsMapOnly => Mode == EcoMode.MapOnly;
@@ -93,7 +94,7 @@ namespace ModKit
         {
             if (Mode != EcoMode.MapOnly || g == null) return false;
             g.translate(-g.getTranslateX(), -g.getTranslateY());
-            g.setColor(0x161E28);
+            g.setColor(0x0F1724);
             g.fillRect(0, 0, GameCanvas.w, GameCanvas.h);
             return true;
         }
@@ -132,11 +133,11 @@ namespace ModKit
                     int py = y * sz;
                     if ((tt & surfaceMask) != 0)
                     {
-                        g.setColor(0x223042);
+                        g.setColor(0x1B293B);
                         g.fillRect(px, py, sz, sz);
-                        g.setColor(0x5EEAD4);
+                        g.setColor(0x2DD4BF);
                         g.fillRect(px, py, sz, 2);
-                        g.setColor(0x354B63);
+                        g.setColor(0x283C52);
                         g.drawRect(px, py, sz, sz);
                     }
                     else
@@ -147,7 +148,7 @@ namespace ModKit
                             || x == tmw - 1 || maps[idx + 1] == 0
                             || (y > 0 && (types[(y - 1) * tmw + x] & surfaceMask) != 0);
                         if (!exposed) continue;
-                        g.setColor(0x3B5169);
+                        g.setColor(0x24364B);
                         g.drawRect(px, py, sz, sz);
                     }
                 }
@@ -162,9 +163,9 @@ namespace ModKit
                     int wy = wp.minY;
                     int ww = System.Math.Max(14, wp.maxX - wp.minX);
                     int wh = System.Math.Max(24, wp.maxY - wp.minY);
-                    g.setColor(0x163A2E);
+                    g.setColor(0x0E3A2F, 0.78f);
                     g.fillRect(wx, wy, ww, wh);
-                    g.setColor(0x22C55E);
+                    g.setColor(0x10B981);
                     g.drawRect(wx, wy, ww, wh);
                 }
             }
