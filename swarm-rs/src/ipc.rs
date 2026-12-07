@@ -35,6 +35,7 @@ pub enum HubCommand {
     PostTradeAction { action: String },
     SyncInventory,
     SwitchZone { zone_id: Option<i8>, avoid_zones: Vec<i8> },
+    BossAlert { map_id: u16, zone_id: i8, boss_name: String, ttl_sec: i64 },
     Pause,
     Resume,
     CaptchaAnswer(String),
@@ -66,6 +67,17 @@ struct Envelope<'a, T: Serialize> {
     account_id: &'a str,
     username: &'a str,
     payload: T,
+}
+
+#[derive(Serialize)]
+struct SkillInfoWire {
+    id: i8,
+    name: String,
+    slot: usize,
+    point: i8,
+    #[serde(rename = "type")]
+    skill_type: i8,
+    cooldown: i32,
 }
 
 #[derive(Serialize)]
@@ -106,6 +118,7 @@ struct TelemetryBody<'a> {
     paused: bool,
     black_screen: bool,
     active_proxy: &'a str,
+    learned_skills: Vec<SkillInfoWire>,
 }
 
 pub struct HubBridge {
@@ -184,11 +197,31 @@ impl HubBridge {
         }
     }
 
-    pub fn send_telemetry(&self, st: &SessionState, fsm: &BotFsm, _world: &Arc<SharedWorld>, now_ms: i64) {
+    pub fn send_telemetry(&self, st: &SessionState, fsm: &BotFsm, world: &Arc<SharedWorld>, now_ms: i64) {
         let bag_free = st.free_bag_slots();
         let bag_max = st.bag.len();
         let box_free = st.box_items.iter().filter(|s| s.is_none()).count();
         let box_max = st.box_items.len();
+        let learned_skills: Vec<SkillInfoWire> = world
+            .meta
+            .read()
+            .map(|m| {
+                st.skill_ids
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(idx, sid)| {
+                        m.skills.get(sid).map(|s| SkillInfoWire {
+                            id: s.template_id,
+                            name: s.name.clone(),
+                            slot: idx + 1,
+                            point: 0,
+                            skill_type: s.skill_type,
+                            cooldown: s.cooldown_ms,
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         self.emit("telemetry", TelemetryBody {
             char_id: st.char_id,
             char_name: &st.char_name,
@@ -226,6 +259,7 @@ impl HubBridge {
             paused: fsm.paused,
             black_screen: true,
             active_proxy: &fsm.active_proxy_label,
+            learned_skills,
         });
     }
 
@@ -307,6 +341,12 @@ fn parse_server_cmd(line: &str) -> Option<HubCommand> {
         }
         "sync_inventory" => Some(HubCommand::SyncInventory),
         "switch_zone" | "switch_farm_zone" => Some(parse_switch_zone(&raw.data)),
+        "boss_alert" => Some(HubCommand::BossAlert {
+            map_id: raw.data.get("map_id").and_then(|v| v.as_u64()).unwrap_or(0) as u16,
+            zone_id: raw.data.get("zone_id").and_then(|v| v.as_i64()).unwrap_or(-1) as i8,
+            boss_name: raw.data.get("boss_name").and_then(|v| v.as_str()).unwrap_or("Boss/PK").into(),
+            ttl_sec: raw.data.get("ttl_sec").and_then(|v| v.as_i64()).unwrap_or(600).max(30),
+        }),
         "pause" => Some(HubCommand::Pause),
         "resume" => Some(HubCommand::Resume),
         "captcha_answer" => Some(HubCommand::CaptchaAnswer(

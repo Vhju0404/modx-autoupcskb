@@ -99,7 +99,7 @@ func ParseAnswer(raw string) (string, string) {
 	}
 
 	clean := reNonAlnum.ReplaceAllString(extracted, "")
-	if len(clean) < 4 || len(clean) > 10 {
+	if len(clean) < 3 || len(clean) > 10 {
 		return "", fmt.Sprintf("mã trả về không hợp lệ (%q)", truncateStr(trimmed, 80))
 	}
 	return clean, ""

@@ -15,6 +15,9 @@ namespace Mod.Cskb
     {
         private readonly CskbBridge _bridge;
         public readonly CskbTradeEngine Trade;
+        private readonly CskbShopController _shop = new CskbShopController();
+        private readonly CskbBossRadar _bossRadar = new CskbBossRadar();
+        private readonly CskbComboRunner _combo = new CskbComboRunner();
         public CskbRuntimeConfig Config = new CskbRuntimeConfig();
 
         public string FsmState = "INIT_SYNC";
@@ -23,14 +26,22 @@ namespace Mod.Cskb
         private bool _syncedAfterLogin;
         private bool _hadTradeLastTick;
         private HelperPostMode _helperMode = HelperPostMode.IdleAwake;
-        private static readonly int[] BasicAttackSkillIds = { 0, 2, 4, 1, 3, 5, 9, 17 };
-        private long _helperModeAt, _farmerWaitAt, _deadAt, _beanAt, _maydoAt, _tdltAt, _pickAt, _atkAt, _moveAt, _tradeReqAt, _chestAt, _zoneSwAt, _nudgeAt, _santaAt;
-        private bool _farmerWaitingNext, _sleepSynced, _waitingQuietZone;
+        private long _helperModeAt, _farmerWaitAt, _deadAt, _beanAt, _grapeAt, _maydoAt, _tdltAt, _atkAt, _lastSkillSwitchAt, _moveAt, _tradeReqAt, _chestAt, _zoneSwAt, _nudgeAt, _transportRetryAt, _noMobSince, _bossEvacAt;
+        private bool _farmerWaitingNext, _sleepSynced, _waitingQuietZone, _wasDeadLastTick, _captchaRetryRequested;
         private int _nudgeDir = 1;
+        private int _lockedMobId = -1;
+        private int _lastMovedMobId = -1;
         private int _mobTrackId = -1;
         private long _mobTrackHp;
         private int _mobStaleHits;
+        private int _lastSelectedSkillId = -1;
+        private int _lastMapForReset = -1;
+        private int _lastAliveFarmMap = -1;
+        private int _lastAliveFarmZone = -1;
         private readonly Dictionary<int, long> _mobIgnoreUntil = new Dictionary<int, long>(8);
+        private readonly Dictionary<int, long> _itemPickAt = new Dictionary<int, long>(16);
+        private readonly Dictionary<int, int> _itemPickTries = new Dictionary<int, int>(16);
+        private readonly List<(int x, int y)> _clusterScratch = new List<(int, int)>(16);
         private readonly MyVector _emptyVec = new MyVector();
         private readonly MyVector _targetVec = new MyVector();
 
@@ -47,11 +58,25 @@ namespace Mod.Cskb
             {
                 case "config_sync":
                 case "profile_update":
-                    Config.ApplyJson(data);
-                    ModConfig.GameSpeed = Config.GameSpeed;
-                    ModConfig.TargetFps = Config.FpsLimit;
-                    if (Config.BlackScreen) EcoRender.Apply(EcoMode.Blackout);
-                    _bridge.MaybeSendTelemetry(this, now, true);
+                    {
+                        bool prevCharm = Config.AutoBuyCharm;
+                        bool prevTdlt = Config.AutoBuyTdlt;
+                        int prevW = Config.WindowWidth, prevH = Config.WindowHeight;
+                        string prevEco = Config.EcoModeName;
+                        bool prevBlack = Config.BlackScreen;
+                        Config.ApplyJson(data);
+                        ModConfig.GameSpeed = Config.GameSpeed;
+                        ModConfig.TargetFps = Config.FpsLimit;
+                        if (Config.BlackScreen) EcoRender.Apply(EcoMode.Blackout);
+                        else if (prevBlack || !string.Equals(prevEco, Config.EcoModeName, StringComparison.OrdinalIgnoreCase))
+                            EcoRender.Apply(EcoRender.Parse(Config.EcoModeName, EcoMode.MapOnly));
+                        if (Config.WindowWidth != prevW || Config.WindowHeight != prevH)
+                            ModHost.Host?.ResizeWindow(Config.WindowWidth, Config.WindowHeight);
+                        if (!prevCharm && Config.AutoBuyCharm) _shop.TriggerCharmCheckNow();
+                        if (!prevTdlt && Config.AutoBuyTdlt) _shop.TriggerTdltCheckNow();
+                        if (GameScr.instance?.mobCapcha != null) _captchaRetryRequested = true;
+                        _bridge.MaybeSendTelemetry(this, now, true);
+                    }
                     break;
                 case "trade_assign":
                     _helperMode = HelperPostMode.IdleAwake;
@@ -88,6 +113,9 @@ namespace Mod.Cskb
                 case "switch_farm_zone":
                     HandleSwitchFarmZone(data);
                     break;
+                case "boss_alert":
+                    HandleBossAlert(data, now);
+                    break;
                 case "captcha_answer":
                     ModHost.SubmitCaptchaAnswer(CskbRuntimeConfig.Str(data, "answer", ""));
                     break;
@@ -107,11 +135,21 @@ namespace Mod.Cskb
                 case "sync_inventory": _bridge.SendInventorySynced(false, "manual_sync", Config); break;
                 case "toggle_black_screen":
                     Config.BlackScreen = !Config.BlackScreen;
-                    EcoRender.Apply(Config.BlackScreen ? EcoMode.Blackout : EcoMode.Full);
+                    EcoRender.Apply(Config.BlackScreen ? EcoMode.Blackout : EcoRender.Parse(Config.EcoModeName, EcoMode.MapOnly));
                     _bridge.MaybeSendTelemetry(this, now, true);
                     break;
                 case "set_privacy":
                     EcoRender.MaskCredentials = CskbRuntimeConfig.Bool(data, "enabled", EcoRender.MaskCredentials);
+                    break;
+                case "eco_mode":
+                    EcoRender.Apply(EcoRender.Parse(CskbRuntimeConfig.Str(data, "mode", "maponly"), EcoRender.Mode));
+                    _bridge.MaybeSendTelemetry(this, now, true);
+                    break;
+                case "save_shot":
+                    {
+                        string sp = CskbRuntimeConfig.Str(data, "path", "");
+                        if (!string.IsNullOrWhiteSpace(sp)) ModHost.Host?.SaveShot(sp);
+                    }
                     break;
                 case "switch_zone":
                 case "switch_farm_zone":
@@ -131,6 +169,43 @@ namespace Mod.Cskb
             int z = CskbRuntimeConfig.Int(data, "zone_id", -1);
             if (z >= 0) Service.gI().requestChangeZone(z, -1);
             else { _waitingQuietZone = true; Service.gI().openUIZone(); }
+        }
+
+        private void HandleBossAlert(JsonElement data, long now)
+        {
+            int mid = CskbRuntimeConfig.Int(data, "map_id", -1);
+            int zid = CskbRuntimeConfig.Int(data, "zone_id", -1);
+            int ttlSec = System.Math.Max(30, CskbRuntimeConfig.Int(data, "ttl_sec", 600));
+            string bName = CskbRuntimeConfig.Str(data, "boss_name", "Boss/PK");
+            if (mid < 0 || zid < 0) return;
+            _bossRadar.MarkZoneBlocked(mid, zid, ttlSec * 1000L, now);
+            if (Config.DodgeBossPk && !Trade.IsActive && GameOps.InGame && TileMap.mapID == mid && TileMap.zoneID == zid)
+                TriggerBossEvacuation(mid, zid, bName, now, reportToHub: false);
+        }
+
+        private void TriggerBossEvacuation(int mapId, int zoneId, string threatName, long now, bool reportToHub)
+        {
+            _bossRadar.MarkZoneBlocked(mapId, zoneId, CskbBossRadar.DefaultBlacklistMs, now);
+            if (reportToHub && _bossRadar.ShouldReportToHub(mapId, zoneId, now))
+                _bridge.SendEvent("boss_spotted", $"{mapId}|{zoneId}|{threatName}");
+            if (_bossEvacAt > 0 && now - _bossEvacAt >= 1500L && now - _zoneSwAt >= 1000L)
+            {
+                _zoneSwAt = now;
+                _bossEvacAt = now;
+                _waitingQuietZone = false;
+                int safeZ = _bossRadar.PickFallbackSafeZone(mapId, zoneId, Config.AvoidFarmZones, now);
+                Service.gI().requestChangeZone(safeZ, -1);
+                SetState("FARM_NAV", $"Né {threatName} -> K{safeZ}");
+                return;
+            }
+            if (now - _zoneSwAt >= 1000L)
+            {
+                _zoneSwAt = now;
+                if (_bossEvacAt == 0) _bossEvacAt = now;
+                _waitingQuietZone = true;
+                Service.gI().openUIZone();
+            }
+            SetState("FARM_NAV", $"Boss {threatName} -> đổi khu vắng");
         }
 
         private void HandlePostTradeAction(JsonElement data, long now)
@@ -171,30 +246,60 @@ namespace Mod.Cskb
             if (Trade.IsActive) { Trade.OnZoneListReceived(); return; }
             if (!_waitingQuietZone) return;
             _waitingQuietZone = false;
+            long now = Environment.TickCount64;
             var scr = GameScr.gI();
             if (scr?.zones == null || scr.numPlayer == null) return;
             int len = System.Math.Min(scr.zones.Length, scr.numPlayer.Length);
+            int curPl = (TileMap.zoneID >= 0 && TileMap.zoneID < len) ? scr.numPlayer[TileMap.zoneID] : 99;
+            bool curBlocked = _bossRadar.IsZoneBlocked(TileMap.mapID, TileMap.zoneID, now);
             int best = -1, minPl = int.MaxValue;
             for (int i = 2; i < len; i++)
             {
-                if (i == TileMap.zoneID || Config.AvoidFarmZones.Contains(i)) continue;
+                if (i == TileMap.zoneID || Config.AvoidFarmZones.Contains(i) || _bossRadar.IsZoneBlocked(TileMap.mapID, i, now)) continue;
                 int np = scr.numPlayer[i];
                 int mp = (scr.maxPlayer != null && i < scr.maxPlayer.Length) ? scr.maxPlayer[i] : 15;
                 if (mp > 0 && np >= mp) continue;
-                if (np == 0) { best = i; break; }
+                if (np == 0) { best = i; minPl = 0; break; }
                 if (np < minPl) { minPl = np; best = i; }
             }
-            if (best >= 0) Service.gI().requestChangeZone(best, -1);
+            if (best >= 0 && (curBlocked || TileMap.zoneID < 2 || minPl < curPl || _noMobSince > 0))
+            {
+                _bossEvacAt = 0;
+                _noMobSince = 0;
+                Service.gI().requestChangeZone(best, -1);
+            }
+            try { if (GameCanvas.panel?.isShow == true) GameCanvas.panel.hide(); } catch { }
         }
 
         public void Tick(long now)
         {
-            if (GameCanvas.currentScreen is TransportScr && Session_ME.gI().isConnected())
+            if (GameCanvas.currentScreen is TransportScr ts && Session_ME.gI().isConnected())
             {
-                SetState("FARM_NAV", "Đang bay tàu vũ trụ...");
+                // Để TransportScr tự bay hết maxTime + 6s (không gửi transportNow sớm làm server bỏ qua);
+                // chỉ retry sau +7s và tự relog sạch nếu kẹt màn tàu quá +25s.
+                if (ts.time >= ts.maxTime + 25)
+                {
+                    SetState("FARM_NAV", "Tàu vũ trụ kẹt quá hạn -> kết nối lại");
+                    try { Session_ME.gI().close(); } catch { }
+                    return;
+                }
+                if (ts.time >= ts.maxTime + 7 && now - _transportRetryAt >= 3500L)
+                {
+                    _transportRetryAt = now;
+                    try { Service.gI().transportNow(); } catch { }
+                }
+                int rem = System.Math.Max(0, ts.maxTime - ts.time);
+                SetState("FARM_NAV", $"Đang bay tàu vũ trụ ({rem}s)...");
                 return;
             }
-            if (!GameOps.InGame) { SetState("INIT_SYNC", "Đang vào game..."); return; }
+            if (!GameOps.InGame)
+            {
+                string hs = ModHost.HudStatus;
+                FsmState = "INIT_SYNC";
+                StatusText = string.IsNullOrWhiteSpace(hs) ? "Đang vào game..." : "Đang vào game: " + hs;
+                return;
+            }
+            CskbCombatHelper.DismissServerAlertPopup();
             if (!_syncedAfterLogin && _bridge.IsConnected)
             {
                 _syncedAfterLogin = true;
@@ -284,15 +389,63 @@ namespace Mod.Cskb
             }
             if (GameOps.IsDead)
             {
+                if (!_wasDeadLastTick)
+                {
+                    _wasDeadLastTick = true;
+                    if (Config.DodgeBossPk && CskbRuntimeConfig.IsFutureMap(_lastAliveFarmMap) && _lastAliveFarmZone >= 0
+                        && _bossRadar.RecordDeathAt(_lastAliveFarmMap, _lastAliveFarmZone, now)
+                        && _bossRadar.ShouldReportToHub(_lastAliveFarmMap, _lastAliveFarmZone, now))
+                    {
+                        _bridge.SendEvent("boss_spotted", $"{_lastAliveFarmMap}|{_lastAliveFarmZone}|Chết lặp tại khu");
+                    }
+                }
                 SetState("DEAD", "Chết — về nhà hồi phục");
                 if (now - _deadAt >= 1500L) { _deadAt = now; Service.gI().returnTownFromDead(); }
                 return;
+            }
+            _wasDeadLastTick = false;
+            if ((TileMap.mapID >= 21 && TileMap.mapID <= 23) && GameScr.gI()?.magicTree?.currPeas > 0 && now - _beanAt >= 2000L && !GameOps.HasBeanInBag())
+            {
+                _beanAt = now;
+                Service.gI().magicTree(1);
             }
             if ((GameOps.HpPercent <= Config.EatBeanHpPct || GameOps.MpPercent <= Config.EatBeanMpPct) && now - _beanAt >= 1500L && GameOps.CanUseBeanNow())
             {
                 _beanAt = now;
                 GameOps.UseBean();
             }
+            if (Config.AutoEatGrape && me.cMaxStamina > 0 && now - _grapeAt >= 3000L)
+            {
+                int stamPct = (int)System.Math.Clamp((long)me.cStamina * 100L / me.cMaxStamina, 0L, 100L);
+                if (stamPct <= Config.EatGrapeStaminaPct)
+                {
+                    int gSlot = CskbCombatHelper.PickGrapeSlot(me.arrItemBag, stamPct, Config.GrapePreference);
+                    if (gSlot >= 0)
+                    {
+                        _grapeAt = now;
+                        Service.gI().useItem(0, 1, (sbyte)gSlot, -1);
+                    }
+                }
+            }
+            if (me.cspeed != Config.CharSpeed && Config.CharSpeed >= 4 && Config.CharSpeed <= 15)
+                me.cspeed = Config.CharSpeed;
+            if (TileMap.mapID != _lastMapForReset)
+            {
+                _lastMapForReset = TileMap.mapID;
+                _lockedMobId = -1;
+                _lastMovedMobId = -1;
+                _mobTrackId = -1;
+                _mobStaleHits = 0;
+                _bossEvacAt = 0;
+                _mobIgnoreUntil.Clear();
+                _itemPickAt.Clear();
+                _itemPickTries.Clear();
+                _lastSelectedSkillId = -1;
+                _lastSkillSwitchAt = 0;
+                _combo.ResetOnMapChange();
+            }
+            // Ngăn autoPlay mặc định của game đánh đè/xung đột với CskbEngine
+            GameScr.isAutoPlay = false;
 
             int bagCskb = CountItem(me.arrItemBag, CskbRuntimeConfig.ItemCskb);
             int bagMd = CountItem(me.arrItemBag, CskbRuntimeConfig.ItemMayDo);
@@ -309,11 +462,18 @@ namespace Mod.Cskb
                 return;
             }
 
-            if (Config.AutoBuyTdlt && !HasBuffIcon(CskbRuntimeConfig.IconTdltBuff) && !HasTdltInBag(me) && me.luong >= 10 && CountFreeSlots(me.arrItemBag) > 0)
+            if (_shop.ShouldCheckCharms(me, Config, now))
             {
-                TickSantaBuyTdlt(me, now);
+                _shop.TickBaHatMitCharms(me, Config, now, SetState);
                 return;
             }
+
+            if (_shop.ShouldBuyTdlt(me, Config, now))
+            {
+                _shop.TickSantaBuyTdlt(me, Config, now, SetState);
+                return;
+            }
+            _shop.ResetTdltTrip();
 
             int targetMap = Config.EffectiveFarmMapId();
             if (TileMap.mapID != targetMap)
@@ -322,26 +482,43 @@ namespace Mod.Cskb
                 SetState("FARM_NAV", "Bay tới Tương Lai M" + targetMap);
                 return;
             }
+            _lastAliveFarmMap = TileMap.mapID;
+            _lastAliveFarmZone = TileMap.zoneID;
+            if (Config.DodgeBossPk)
+            {
+                if (_bossRadar.DetectHostileInZone(me, out string threat))
+                {
+                    TriggerBossEvacuation(TileMap.mapID, TileMap.zoneID, threat, now, reportToHub: true);
+                    return;
+                }
+                if (_bossRadar.IsZoneBlocked(TileMap.mapID, TileMap.zoneID, now))
+                {
+                    TriggerBossEvacuation(TileMap.mapID, TileMap.zoneID, "Khu cảnh báo Boss", now, reportToHub: false);
+                    return;
+                }
+                _bossEvacAt = 0;
+            }
             int wantZone = Config.EffectiveFarmZoneId();
-            if (wantZone >= 0 && TileMap.zoneID != wantZone && now - _zoneSwAt >= 3500L)
+            if (wantZone >= 0 && TileMap.zoneID != wantZone && !_bossRadar.IsZoneBlocked(targetMap, wantZone, now) && now - _zoneSwAt >= 3500L)
             {
                 _zoneSwAt = now;
                 Service.gI().requestChangeZone(wantZone, -1);
                 SetState("FARM_NAV", "Vào khu K" + wantZone);
                 return;
             }
-            if (wantZone < 0 && HasHostileBossInZone(me) && now - _zoneSwAt >= 5000L)
+            if (wantZone < 0 && !Config.LockZone && now - ModHost.LastMapLoadedAt >= 2000L && now - _zoneSwAt >= 12000L
+                && (TileMap.zoneID < 2 || CskbCombatHelper.CountOtherPlayers(me) >= 3))
             {
                 _zoneSwAt = now;
                 _waitingQuietZone = true;
                 Service.gI().openUIZone();
-                SetState("FARM_NAV", "Có Boss -> đổi khu vắng");
+                SetState("FARM_NAV", "Khu đông -> tìm khu vắng");
                 return;
             }
             if (CskbRuntimeConfig.IsFutureMap(TileMap.mapID))
             {
                 bool hasBuff = HasBuffIcon(CskbRuntimeConfig.IconMayDoBuff);
-                if (!hasBuff && bagMd > 0 && now - _maydoAt >= 3200L)
+                if (!hasBuff && bagMd > 0 && now - _maydoAt >= 9000L)
                 {
                     _maydoAt = now;
                     int slot = FindFirstSlot(me.arrItemBag, CskbRuntimeConfig.ItemMayDo);
@@ -360,140 +537,118 @@ namespace Mod.Cskb
                 if (slot >= 0) Service.gI().useItem(0, 1, (sbyte)slot, -1);
             }
 
-            if (TryPickCskb(me, now)) { SetState("FARM_GRIND", "Nhặt CSKB (380) · K" + TileMap.zoneID); return; }
+            // Pass 1: Hút tức thì mọi CSKB & Vàng trong bán kính 70px KHÔNG chặn nhịp đánh quái!
+            if (CskbCombatHelper.TryPickLootNonBlocking(me, now, _itemPickAt, _itemPickTries, StepCombatMove))
+            {
+                SetState("FARM_GRIND", "Hút CSKB (380) · K" + TileMap.zoneID);
+                return;
+            }
 
-            Mob target = FindMob(me, Config.SkipSuperMob, now);
+            long gameNow = mSystem.currentTimeMillis();
+            if (_combo.TryTickSupportCombo(me, Config, HasMobWithin(me, 250, Config.SkipSuperMob, now), now, gameNow, ref _lastSelectedSkillId))
+            {
+                _atkAt = now;
+                _lastSkillSwitchAt = now;
+                SetState("FARM_GRIND", $"Combo buff M{TileMap.mapID} K{TileMap.zoneID} · CSKB {bagCskb}");
+                return;
+            }
+            bool allowSwitch = now - _lastSkillSwitchAt >= 750L;
+            Skill readySkill = CskbCombatHelper.ChooseAttackSkill(me, Config, gameNow, _mobStaleHits, out Skill rangeSkill, _lastSelectedSkillId, allowSwitch);
+            (int rx, int ry) = CskbCombatHelper.GetSkillRange(rangeSkill ?? readySkill ?? me.myskill);
+            Mob target = ResolveLockedMob(me, Config.SkipSuperMob, rx, ry, now);
             if (target != null)
             {
-                AttackMob(me, target, now);
-                SetState("FARM_GRIND", $"Farm Tương Lai M{TileMap.mapID} K{TileMap.zoneID} · CSKB {bagCskb}");
+                _noMobSince = 0;
+                AttackMobFast(me, target, readySkill, rx, ry, now, gameNow);
+                SetState("FARM_GRIND", $"Farm M{TileMap.mapID} K{TileMap.zoneID} · CSKB {bagCskb}");
             }
             else
             {
+                if (_noMobSince == 0) _noMobSince = now;
+                if (wantZone < 0 && !Config.LockZone && now - _noMobSince >= 15000L && now - _zoneSwAt >= 15000L)
+                {
+                    _zoneSwAt = now;
+                    _waitingQuietZone = true;
+                    Service.gI().openUIZone();
+                    SetState("FARM_NAV", "Hết quái/Siêu Quái -> đổi khu");
+                    return;
+                }
                 if (Config.AntiAfkMode == "nudge" && now - _nudgeAt >= 10000L)
                 {
                     _nudgeAt = now;
                     _nudgeDir = -_nudgeDir;
-                    GameOps.MoveTo(me.cx + _nudgeDir * 24, me.cy, true);
+                    GameOps.TeleportTo(me.cx + _nudgeDir * 24, me.cy, snapFloor: true, maxHopPx: 96);
                 }
-                SetState("FARM_GRIND", "Chờ quái M" + TileMap.mapID + " K" + TileMap.zoneID);
+                if (now - _noMobSince >= 2500L)
+                    SetState("FARM_GRIND", "Chờ quái M" + TileMap.mapID + " K" + TileMap.zoneID);
             }
         }
 
-        private void TickSantaBuyTdlt(Char me, long now)
-        {
-            if (TileMap.mapID != CskbRuntimeConfig.MapDaoKame)
-            {
-                if (!MapRouter.Instance.IsBusy) MapRouter.Instance.GoTo(CskbRuntimeConfig.MapDaoKame);
-                SetState("BUY_TDLT", "Qua Đảo Kame mua TĐLT");
-                return;
-            }
-            Npc santa = GameOps.FindNpc(CskbRuntimeConfig.NpcSanta);
-            if (santa != null && (System.Math.Abs(me.cx - santa.cx) > 40 || System.Math.Abs(me.cy - santa.cy) > 55))
-            {
-                if (now - _moveAt >= 180L) { _moveAt = now; GameOps.TeleportTo(santa.cx, santa.cy, snapFloor: true, maxHopPx: 96); }
-                SetState("BUY_TDLT", "Lại gần Santa");
-                return;
-            }
-            if (now - _santaAt >= 1400L)
-            {
-                _santaAt = now;
-                if (GameCanvas.panel?.isShow == true) Service.gI().buyItem(3, Config.TdltItemId, 0);
-                else if (GameCanvas.menu?.showMenu == true)
-                {
-                    if (!GameOps.SelectMenuContains("cuahang", "shop"))
-                        Service.gI().confirmMenu(CskbRuntimeConfig.NpcSanta, 0);
-                }
-                else Service.gI().openMenu(CskbRuntimeConfig.NpcSanta);
-            }
-            SetState("BUY_TDLT", "Mua TĐLT tại Santa");
-        }
+        private bool HasTdltActive() => GameScr.canAutoPlay || HasBuffIcon(CskbRuntimeConfig.IconTdltBuff);
 
-        private bool TryPickCskb(Char me, long now)
+        private bool StepCombatMove(int dstX, int dstY, bool snapFloor, long now, bool isNewTarget = false)
         {
-            if (GameScr.vItemMap == null) return false;
-            ItemMap best = null;
-            int bestD = int.MaxValue;
-            for (int i = 0; i < GameScr.vItemMap.size(); i++)
+            if (GameOps.IsResetPointSettling(now)) return false;
+            if (HasTdltActive() && !GameOps.IsTdltBlinkPaused(now))
             {
-                if (GameScr.vItemMap.elementAt(i) is ItemMap it && it.template?.id == CskbRuntimeConfig.ItemCskb && (it.playerId == -1 || it.playerId == me.charID))
-                {
-                    int d = System.Math.Abs(me.cx - it.xEnd) + System.Math.Abs(me.cy - it.yEnd);
-                    if (d < bestD) { bestD = d; best = it; }
-                }
+                long gap = isNewTarget ? 95L : 220L;
+                if (now - _moveAt < gap) return false;
+                _moveAt = now;
+                return GameOps.InstantBlinkTo(dstX, dstY, snapFloor);
             }
-            if (best == null) return false;
-            if (System.Math.Abs(me.cx - best.xEnd) > 55 || System.Math.Abs(me.cy - best.yEnd) > 55)
-            {
-                if (now - _moveAt >= 180L) { _moveAt = now; GameOps.TeleportTo(best.xEnd, best.yEnd, snapFloor: true, maxHopPx: 96); }
-                return true;
-            }
-            if (now - _pickAt >= 280L) { _pickAt = now; Service.gI().pickItem(best.itemMapID); }
-            return true;
+            long walkGap = isNewTarget ? 115L : 145L;
+            if (now - _moveAt < walkGap) return false;
+            _moveAt = now;
+            return GameOps.TeleportTo(dstX, dstY, snapFloor, maxHopPx: 108);
         }
 
         public static bool ShouldSnapFloor(int targetY, int floorY)
-            => floorY > 0 && System.Math.Abs(floorY - targetY) <= 24;
+            => floorY > 0 && System.Math.Abs(floorY - targetY) <= 36;
 
-        private static Skill ChooseAttackSkill(Char me, long gameNow)
+        private void AttackMobFast(Char me, Mob m, Skill s, int rx, int ry, long now, long gameNow)
         {
-            if (me?.vSkill == null) return me?.myskill;
-            for (int p = 0; p < BasicAttackSkillIds.Length; p++)
-            {
-                int wantId = BasicAttackSkillIds[p];
-                for (int i = 0; i < me.vSkill.size(); i++)
-                {
-                    if (me.vSkill.elementAt(i) is Skill s && s.template != null && s.template.id == wantId && IsSkillReady(me, s, gameNow))
-                        return s;
-                }
-            }
-            for (int i = 0; i < me.vSkill.size(); i++)
-            {
-                if (me.vSkill.elementAt(i) is Skill s && s.template != null && s.template.type == 1 && IsSkillReady(me, s, gameNow))
-                    return s;
-            }
-            return me.myskill;
-        }
+            if (me.isFreez || me.blindEff || me.sleepEff || me.stone || me.holdEffID > 0 || me.statusMe == 16) return;
+            me.skillPaint = null;
+            me.currentMovePoint = null;
+            me.endMovePointCommand = null;
+            GameOps.SuspendPhysicsFor(300L, now);
 
-        private static bool IsSkillReady(Char me, Skill s, long gameNow)
-        {
-            if (s == null || s.template == null) return false;
-            if (gameNow - s.lastTimeUseThisSkill < System.Math.Max(150, s.coolDown)) return false;
-            long needMp = s.template.manaUseType == 1 ? (me.cMPFull * s.manaUse) / 100L : s.manaUse;
-            return me.cMP >= needMp;
-        }
-
-        private void AttackMob(Char me, Mob m, long now)
-        {
-            if (me.isFreez || me.blindEff || me.sleepEff) return;
-            long gameNow = mSystem.currentTimeMillis();
-            Skill s = ChooseAttackSkill(me, gameNow);
-            Skill rangeSkill = s ?? me.myskill;
-            int rx = rangeSkill != null ? System.Math.Clamp(rangeSkill.dx - 8, 32, 96) : 48;
-            int ry = rangeSkill != null ? System.Math.Clamp(rangeSkill.dy - 8, 32, 72) : 48;
             if (System.Math.Abs(me.cx - m.x) > rx || System.Math.Abs(me.cy - m.y) > ry)
             {
-                if (now - _moveAt >= 165L)
-                {
-                    _moveAt = now;
-                    bool snap = ShouldSnapFloor(m.y, GameOps.FindFloorY(m.x, m.y));
-                    GameOps.TeleportTo(m.x, m.y, snapFloor: snap, maxHopPx: 96);
-                }
+                bool tdltBlink = HasTdltActive() && !GameOps.IsTdltBlinkPaused(now);
+                // TĐLT blink 1 gói tức thì: KHÔNG tele rượt theo quái khi chiêu đang hồi -> đứng im tại cụm, hết hồi chiêu mới nháy 1 phát + đập cùng tick!
+                if (tdltBlink && (s == null || now - _atkAt < 300L))
+                    return;
+                int standX = ComputeClusterStandXForMob(m, rx, ry, now);
+                int floorY = GameOps.FindFloorY(standX, m.y);
+                bool snap = ShouldSnapFloor(m.y, floorY);
+                int standY = snap ? floorY : m.y;
+                bool moved = StepCombatMove(standX, standY, snapFloor: false, now, isNewTarget: m.mobId != _lastMovedMobId);
+                if (moved) _lastMovedMobId = m.mobId;
                 if (System.Math.Abs(me.cx - m.x) > rx || System.Math.Abs(me.cy - m.y) > ry)
                     return;
             }
-            if (s == null || now - _atkAt < 200L) return;
+            if (s == null) return;
+            bool willSwitch = me.myskill != s || _lastSelectedSkillId != s.template.id;
+            // Nhịp GCD hợp lệ chuẩn server TeaMobi v250 (chống văng [4] / Cooldown khi xoay nhiều chiêu)
+            long minAtkGap = willSwitch ? 360L : 320L;
+            if (now - _atkAt < minAtkGap) return;
+
             if (_mobTrackId == m.mobId)
             {
                 if (m.hp < _mobTrackHp) { _mobTrackHp = m.hp; _mobStaleHits = 0; }
                 else if (++_mobStaleHits == 4)
                 {
+                    _lastSelectedSkillId = -1;
                     Service.gI().selectSkill(s.template.id);
-                    GameOps.TeleportTo(m.x, m.y, snapFloor: false, maxHopPx: 96);
+                    if (me.cx == me.cxSend && me.cy == me.cySend)
+                        me.cxSend = me.cx > 2 ? me.cx - 1 : me.cx + 1;
+                    Service.gI().charMove();
                 }
-                else if (_mobStaleHits >= 10)
+                else if (_mobStaleHits >= 9)
                 {
                     _mobIgnoreUntil[m.mobId] = now + 8000L;
+                    _lockedMobId = -1;
                     _mobTrackId = -1;
                     _mobStaleHits = 0;
                     return;
@@ -505,99 +660,116 @@ namespace Mod.Cskb
                 _mobTrackHp = m.hp;
                 _mobStaleHits = 0;
             }
+
+            if (me.cx != me.cxSend || me.cy != me.cySend) Service.gI().charMove();
             _atkAt = now;
             me.cdir = m.x >= me.cx ? 1 : -1;
             me.mobFocus = m;
-            if (me.myskill != s) { me.myskill = s; Service.gI().selectSkill(s.template.id); }
+            if (willSwitch)
+            {
+                me.myskill = s;
+                _lastSelectedSkillId = s.template.id;
+                _lastSkillSwitchAt = now;
+                Service.gI().selectSkill(s.template.id);
+            }
             s.lastTimeUseThisSkill = gameNow;
             _targetVec.removeAllElements();
             _targetVec.addElement(m);
-            _emptyVec.removeAllElements();
-            Service.gI().sendPlayerAttack(_targetVec, _emptyVec, 1);
-        }
-
-        private static bool HasHostileBossInZone(Char me)
-        {
-            if (me == null || GameScr.vCharInMap == null) return false;
-            for (int i = 0; i < GameScr.vCharInMap.size(); i++)
+            int maxFight = System.Math.Max(1, s.maxFight);
+            if (maxFight > 1 && GameScr.vMob != null)
             {
-                if (GameScr.vCharInMap.elementAt(i) is Char c && c != me && c.charID < 0 && !c.isDie && c.cHP > 0 && c.cTypePk == 5)
-                    return true;
-            }
-            return false;
-        }
-
-        private Mob FindMob(Char me, bool skipSuper, long now)
-        {
-            if (GameScr.vMob == null) return null;
-            Mob best = null;
-            int bestD = int.MaxValue;
-            for (int i = 0; i < GameScr.vMob.size(); i++)
-            {
-                if (GameScr.vMob.elementAt(i) is Mob m && m.hp > 0 && m.status != 0 && m.status != 1 && !m.isMobMe)
+                for (int i = 0; i < GameScr.vMob.size() && _targetVec.size() < maxFight; i++)
                 {
-                    if (skipSuper && m.levelBoss > 0) continue;
-                    if (_mobIgnoreUntil.TryGetValue(m.mobId, out long until) && until > now) continue;
-                    int d = System.Math.Abs(me.cx - m.x) + System.Math.Abs(me.cy - m.y);
-                    if (d < bestD) { bestD = d; best = m; }
+                    if (GameScr.vMob.elementAt(i) is Mob om && om != m && IsMobEligible(om, Config.SkipSuperMob, now)
+                        && System.Math.Abs(me.cx - om.x) <= rx && System.Math.Abs(me.cy - om.y) <= ry)
+                        _targetVec.addElement(om);
                 }
             }
-            return best;
+            _emptyVec.removeAllElements();
+            if (s.template.type == 4)
+            {
+                Service.gI().new_skill_not_focus((sbyte)s.template.id, (sbyte)me.cdir, (short)m.x, (short)m.y);
+            }
+            else
+            {
+                if (s.template.id == 10 || s.template.id == 11) Service.gI().skill_not_focus(4);
+                Service.gI().sendPlayerAttack(_targetVec, _emptyVec, 1);
+            }
         }
 
-        public static int CountItem(Item[] arr, int tplId)
+        private bool HasMobWithin(Char me, int maxDist, bool skipSuper, long now)
         {
-            if (arr == null) return 0;
-            int sum = 0;
-            for (int i = 0; i < arr.Length; i++)
-                if (arr[i]?.template != null && arr[i].template.id == tplId) sum += System.Math.Max(1, arr[i].quantity);
-            return sum;
-        }
-
-        public static int CountFreeSlots(Item[] arr)
-        {
-            if (arr == null) return 0;
-            int f = 0;
-            for (int i = 0; i < arr.Length; i++) if (arr[i] == null) f++;
-            return f;
-        }
-
-        public static int FindFirstSlot(Item[] arr, int tplId)
-        {
-            if (arr == null) return -1;
-            for (int i = 0; i < arr.Length; i++)
-                if (arr[i]?.template != null && arr[i].template.id == tplId) return i;
-            return -1;
-        }
-
-        public static void FindItemSlots(Item[] arr, int tplId, List<int> outSlots)
-        {
-            outSlots.Clear();
-            if (arr == null) return;
-            for (int i = 0; i < arr.Length; i++)
-                if (arr[i]?.template != null && arr[i].template.id == tplId) outSlots.Add(i);
-        }
-
-        public static bool HasBuffIcon(short iconId)
-        {
-            MyVector v = Char.vItemTime;
-            if (v == null) return false;
-            for (int i = 0; i < v.size(); i++)
-                if (v.elementAt(i) is ItemTime it && it.idIcon == iconId && it.second > 0) return true;
+            if (GameScr.vMob == null) return false;
+            for (int i = 0; i < GameScr.vMob.size(); i++)
+                if (GameScr.vMob.elementAt(i) is Mob m && IsMobEligible(m, skipSuper, now)
+                    && System.Math.Abs(me.cx - m.x) <= maxDist && System.Math.Abs(me.cy - m.y) <= maxDist)
+                    return true;
             return false;
         }
 
-        private static bool HasTdltInBag(Char me) => FindTdltSlot(me?.arrItemBag) >= 0;
-
-        private static int FindTdltSlot(Item[] bag)
+        private int ComputeClusterStandXForMob(Mob target, int rx, int ry, long now)
         {
-            if (bag == null) return -1;
-            for (int i = 0; i < bag.Length; i++)
+            _clusterScratch.Clear();
+            if (GameScr.vMob != null)
             {
-                int id = bag[i]?.template?.id ?? -1;
-                if (id == CskbRuntimeConfig.ItemTdlt || id == CskbRuntimeConfig.ItemTdltAlt1 || id == CskbRuntimeConfig.ItemTdltAlt2) return i;
+                for (int i = 0; i < GameScr.vMob.size(); i++)
+                    if (GameScr.vMob.elementAt(i) is Mob om && om != target && IsMobEligible(om, Config.SkipSuperMob, now))
+                        _clusterScratch.Add((om.x, om.y));
             }
-            return -1;
+            return CskbCombatHelper.ComputeClusterStandX(target.x, target.y, rx, ry, _clusterScratch);
+        }
+
+        private bool IsMobEligible(Mob m, bool skipSuper, long now)
+        {
+            if (m == null || m.isDie || m.hp <= 0 || m.status == 0 || m.status == 1 || m.isMobMe) return false;
+            if (skipSuper && m.levelBoss > 0) return false;
+            if (_mobIgnoreUntil.TryGetValue(m.mobId, out long until) && until > now) return false;
+            return true;
+        }
+
+        private Mob ResolveLockedMob(Char me, bool skipSuper, int rx, int ry, long now)
+        {
+            if (GameScr.vMob == null) { _lockedMobId = -1; return null; }
+            if (_lockedMobId >= 0)
+            {
+                for (int i = 0; i < GameScr.vMob.size(); i++)
+                {
+                    if (GameScr.vMob.elementAt(i) is Mob lm && lm.mobId == _lockedMobId && IsMobEligible(lm, skipSuper, now))
+                        return lm;
+                }
+                _lockedMobId = -1;
+            }
+            Mob bestInRange = null;
+            int bestInRangeD = int.MaxValue;
+            Mob bestAny = null;
+            int bestAnyD = int.MaxValue;
+            for (int i = 0; i < GameScr.vMob.size(); i++)
+            {
+                if (GameScr.vMob.elementAt(i) is not Mob m || !IsMobEligible(m, skipSuper, now)) continue;
+                int dx = System.Math.Abs(me.cx - m.x);
+                int dy = System.Math.Abs(me.cy - m.y);
+                int d = dx + dy;
+                if (dx <= rx && dy <= ry && d < bestInRangeD) { bestInRangeD = d; bestInRange = m; }
+                if (d < bestAnyD) { bestAnyD = d; bestAny = m; }
+            }
+            Mob chosen = bestInRange ?? bestAny;
+            _lockedMobId = chosen != null ? chosen.mobId : -1;
+            return chosen;
+        }
+
+        public static int CountItem(Item[] arr, int tplId) => CskbCombatHelper.CountItem(arr, tplId);
+        public static int CountFreeSlots(Item[] arr) => CskbCombatHelper.CountFreeSlots(arr);
+        public static int FindFirstSlot(Item[] arr, int tplId) => CskbCombatHelper.FindFirstSlot(arr, tplId);
+        public static void FindItemSlots(Item[] arr, int tplId, List<int> outSlots) => CskbCombatHelper.FindItemSlots(arr, tplId, outSlots);
+        public static bool HasBuffIcon(short iconId) => CskbCombatHelper.HasBuffIcon(iconId);
+        private static bool HasTdltInBag(Char me) => CskbCombatHelper.FindTdltSlot(me?.arrItemBag) >= 0;
+        private static int FindTdltSlot(Item[] bag) => CskbCombatHelper.FindTdltSlot(bag);
+
+        public bool ConsumeCaptchaRetryRequested()
+        {
+            if (!_captchaRetryRequested) return false;
+            _captchaRetryRequested = false;
+            return true;
         }
 
         private void SetState(string fsm, string status)

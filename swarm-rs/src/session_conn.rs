@@ -251,6 +251,9 @@ pub fn apply_server_cmd(
         HubCommand::PostTradeAction { action } => fsm.handle_post_trade(&action, now_ms),
         HubCommand::SyncInventory => fsm.request_sync_inventory(),
         HubCommand::SwitchZone { zone_id, avoid_zones } => fsm.request_switch_zone(zone_id, avoid_zones),
+        HubCommand::BossAlert { map_id, zone_id, boss_name, ttl_sec } => {
+            fsm.handle_boss_alert(map_id, zone_id, &boss_name, ttl_sec, st, now_ms, out_pkts);
+        }
         HubCommand::Pause => fsm.paused = true,
         HubCommand::Resume => fsm.paused = false,
         HubCommand::CaptchaAnswer(ans) => fsm.submit_captcha_answer(ans),

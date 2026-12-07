@@ -3,6 +3,7 @@ package manager
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -10,7 +11,133 @@ import (
 	"auto-up-cskb/internal/socket"
 )
 
-const zoneSplitCooldown = 8 * time.Second
+const (
+	zoneSplitCooldown      = 8 * time.Second
+	bossZoneBlacklistTTL   = 10 * time.Minute
+	bossAlertBroadcastGap  = 15 * time.Second
+)
+
+func bossZoneKey(server string, mapID, zoneID int) string {
+	return fmt.Sprintf("%s|%d|%d", strings.ToLower(strings.TrimSpace(server)), mapID, zoneID)
+}
+
+func parseBossZoneKey(k string) (server string, mapID, zoneID int, ok bool) {
+	parts := strings.Split(k, "|")
+	if len(parts) != 3 {
+		return "", 0, 0, false
+	}
+	mid, err1 := strconv.Atoi(parts[1])
+	zid, err2 := strconv.Atoi(parts[2])
+	if err1 != nil || err2 != nil {
+		return "", 0, 0, false
+	}
+	return parts[0], mid, zid, true
+}
+
+// RecordBossSpotted lưu khu có Boss/PK vào danh sách đen 10 phút và phát sóng boss_alert tới toàn bộ acc cùng server.
+func (m *Manager) RecordBossSpotted(accountID string, mapID, zoneID int, bossName string) {
+	acc, ok := m.store.GetAccountByID(accountID)
+	if !ok || mapID < 0 || zoneID < 0 {
+		return
+	}
+	bossName = strings.TrimSpace(bossName)
+	if bossName == "" {
+		bossName = "Boss/PK"
+	}
+	now := time.Now()
+	key := bossZoneKey(acc.Server, mapID, zoneID)
+	shouldBroadcast := true
+
+	m.mu.Lock()
+	m.bossZones[key] = now.Add(bossZoneBlacklistTTL)
+	if lastSent, has := m.bossAlertSentAt[key]; has && now.Sub(lastSent) < bossAlertBroadcastGap {
+		shouldBroadcast = false
+	} else {
+		m.bossAlertSentAt[key] = now
+	}
+	for k, exp := range m.bossZones {
+		if now.After(exp) {
+			delete(m.bossZones, k)
+			delete(m.bossAlertSentAt, k)
+		}
+	}
+	m.mu.Unlock()
+
+	if !shouldBroadcast {
+		return
+	}
+
+	all := m.store.GetAccounts()
+	notified := 0
+	for _, other := range all {
+		if !strings.EqualFold(other.Server, acc.Server) {
+			continue
+		}
+		if !m.hub.IsConnected(other.ID) {
+			continue
+		}
+		_ = m.hub.SendTo(other.ID, socket.ServerCmd{
+			Cmd: "boss_alert",
+			Data: map[string]interface{}{
+				"map_id":    mapID,
+				"zone_id":   zoneID,
+				"boss_name": bossName,
+				"ttl_sec":   int(bossZoneBlacklistTTL.Seconds()),
+				"reporter":  acc.Username,
+			},
+		})
+		notified++
+	}
+	m.addLog("WARN", acc.Username, fmt.Sprintf("⚠️ [BOSS RADAR] %s tại M%d K%d → Báo %d acc %s né khu K%d (10 phút)",
+		bossName, mapID, zoneID, notified, strings.ToUpper(acc.Server), zoneID))
+}
+
+// SendActiveBossAlertsTo đẩy toàn bộ khu đang có Boss (còn hạn) cho acc vừa kết nối/relog cùng server.
+func (m *Manager) SendActiveBossAlertsTo(accountID string) {
+	if !m.hub.IsConnected(accountID) {
+		return
+	}
+	acc, ok := m.store.GetAccountByID(accountID)
+	if !ok {
+		return
+	}
+	type alertItem struct {
+		mapID  int
+		zoneID int
+		ttlSec int
+	}
+	now := time.Now()
+	svLow := strings.ToLower(strings.TrimSpace(acc.Server))
+	var items []alertItem
+
+	m.mu.RLock()
+	for k, exp := range m.bossZones {
+		if !exp.After(now) {
+			continue
+		}
+		sv, mid, zid, valid := parseBossZoneKey(k)
+		if !valid || sv != svLow {
+			continue
+		}
+		ttl := int(exp.Sub(now).Seconds())
+		if ttl >= 5 {
+			items = append(items, alertItem{mapID: mid, zoneID: zid, ttlSec: ttl})
+		}
+	}
+	m.mu.RUnlock()
+
+	for _, it := range items {
+		_ = m.hub.SendTo(accountID, socket.ServerCmd{
+			Cmd: "boss_alert",
+			Data: map[string]interface{}{
+				"map_id":    it.mapID,
+				"zone_id":   it.zoneID,
+				"boss_name": "Boss (đã cảnh báo)",
+				"ttl_sec":   it.ttlSec,
+			},
+		})
+	}
+}
 
 // ZoneAssignmentItem mô tả kết quả chia khu cho 1 Acc Up.
 type ZoneAssignmentItem struct {
@@ -130,6 +257,17 @@ func (m *Manager) AvoidFarmZonesFor(accountID string) []int {
 			}
 		}
 	}
+	now := time.Now()
+	svLow := strings.ToLower(strings.TrimSpace(target.Server))
+	for k, exp := range m.bossZones {
+		if !exp.After(now) {
+			continue
+		}
+		sv, mid, zid, valid := parseBossZoneKey(k)
+		if valid && sv == svLow && mid == targetMap && zid >= 0 {
+			seen[zid] = true
+		}
+	}
 	m.mu.RUnlock()
 
 	if len(seen) == 0 {
@@ -199,6 +337,17 @@ func (m *Manager) checkFarmerZoneCollision(accountID string) {
 			if other.FarmZoneID == myZone || other.ID < accountID {
 				collidedWith = other.Username
 			}
+		}
+	}
+	now := time.Now()
+	svLow := strings.ToLower(strings.TrimSpace(acc.Server))
+	for k, exp := range m.bossZones {
+		if !exp.After(now) {
+			continue
+		}
+		sv, mid, zid, valid := parseBossZoneKey(k)
+		if valid && sv == svLow && mid == myMap && zid >= 0 {
+			avoidSet[zid] = true
 		}
 	}
 	if collidedWith == "" {

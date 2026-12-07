@@ -11,23 +11,31 @@ namespace Mod.Core
     {
         private static long lastResetPointAtMs;
         private static int resetPointCountOnMap;
+        private static int recentResetPointCount;
         private static long suspendPhysicsUntilMs;
 
         public static int ResetPointCountOnMap => resetPointCountOnMap;
         public static void NotifyResetPoint()
         {
-            lastResetPointAtMs = Environment.TickCount64;
+            long now = Environment.TickCount64;
+            recentResetPointCount = (lastResetPointAtMs > 0 && now - lastResetPointAtMs <= 15_000L)
+                ? recentResetPointCount + 1
+                : 1;
+            lastResetPointAtMs = now;
             resetPointCountOnMap++;
             suspendPhysicsUntilMs = 0;
         }
         public static void ResetMapMoveCounters()
         {
             resetPointCountOnMap = 0;
+            recentResetPointCount = 0;
             lastResetPointAtMs = 0;
             suspendPhysicsUntilMs = 0;
         }
         public static bool IsResetPointSettling(long nowMs)
             => lastResetPointAtMs > 0 && nowMs - lastResetPointAtMs < 350L;
+        public static bool IsTdltBlinkPaused(long nowMs)
+            => lastResetPointAtMs > 0 && recentResetPointCount >= 2 && nowMs - lastResetPointAtMs < 8_000L;
         public static void SuspendPhysicsFor(long durationMs, long nowMs = 0)
         {
             long t = nowMs > 0 ? nowMs : Environment.TickCount64;
@@ -352,8 +360,8 @@ namespace Mod.Core
             if (!ActionGate.TryPass(ActionChannel.Move)) return false;
 
             int effectiveHop = System.Math.Clamp(maxHopPx, 36, 120);
-            if (resetPointCountOnMap >= 2)
-                effectiveHop = System.Math.Min(effectiveHop, 48);
+            if (IsTdltBlinkPaused(Environment.TickCount64))
+                effectiveHop = System.Math.Min(effectiveHop, 64);
             int MaxSafeHopPx = effectiveHop;
             if (me.cy > maxH || me.cx > maxW)
             {
@@ -419,6 +427,52 @@ namespace Mod.Core
                 me.cxSend = me.cx > 2 ? me.cx - 1 : me.cx + 1;
             Service.gI().charMove();
             return arrived;
+        }
+
+        /// <summary>
+        /// Dịch chuyển 1 gói thẳng đích chuẩn cơ chế TĐLT gốc (GameScr.autoPlay: cx/cy -> charMove).
+        /// Chỉ bật khi có buff TĐLT (4387 / canAutoPlay) và chưa dính RESET_POINT; tự lùi về TeleportTo an toàn nếu server kéo ngược.
+        /// </summary>
+        public static bool InstantBlinkTo(int targetX, int targetY, bool snapFloor = false)
+        {
+            Char me = Me;
+            if (!InGame || me == null || me.statusMe == 16) return false;
+            long now = Environment.TickCount64;
+            if (IsTdltBlinkPaused(now) || IsResetPointSettling(now))
+                return TeleportTo(targetX, targetY, snapFloor, maxHopPx: 108);
+
+            int maxW = System.Math.Max(20, TileMap.pxw - 2);
+            int maxH = System.Math.Max(20, TileMap.pxh - 2);
+            int dstX = System.Math.Clamp(targetX, 2, maxW);
+            bool isAir = TileMap.isInAirMap();
+            int dstY = (snapFloor && !isAir && TileMap.pxh > 48)
+                ? System.Math.Clamp(FindFloorY(dstX, targetY), 2, maxH)
+                : System.Math.Clamp(targetY, 2, maxH);
+
+            me.currentMovePoint = null;
+            me.endMovePointCommand = null;
+            me.cvx = 0;
+            me.cvy = 0;
+            me.cp1 = 0;
+            me.cp2 = 0;
+            me.cp3 = 0;
+            if (me.cx == dstX && me.cy == dstY)
+            {
+                SuspendPhysicsFor(300L);
+                me.statusMe = 1;
+                if (me.cx != me.cxSend || me.cy != me.cySend)
+                    Service.gI().charMove();
+                return true;
+            }
+            if (!ActionGate.TryPass(ActionChannel.Move)) return false;
+
+            me.cdir = dstX >= me.cx ? 1 : -1;
+            me.cx = dstX;
+            me.cy = dstY;
+            me.statusMe = 1;
+            SuspendPhysicsFor(300L);
+            Service.gI().charMove();
+            return true;
         }
 
         public static Npc FindNpc(int templateId)

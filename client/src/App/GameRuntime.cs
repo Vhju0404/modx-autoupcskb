@@ -49,6 +49,7 @@ public sealed class GameRuntime
         Stopwatch clock = Stopwatch.StartNew();
         long nextTick = 0;
         long lastRenderAt = 0;
+        long lastFastNetAt = 0;
         int tick = 0;
 		int lastPresentedTick = -4;
 		bool previousStaticDataGate = false;
@@ -71,8 +72,21 @@ public sealed class GameRuntime
                 long now = clock.ElapsedMilliseconds;
                 if (now < nextTick)
                 {
+                    bool fastNet = !Win32Host.Empty && GameCanvas.currentScreen == GameScr.instance && Session_ME.gI().isConnected();
+                    int netPollMs = active ? 8 : 24;
+                    if (fastNet && (Session_ME.HasIncoming || now - lastFastNetAt >= netPollMs))
+                    {
+                        lastFastNetAt = now;
+                        Session_ME.update();
+                        ModKit.ModHost.TickFast(tick);
+                    }
                     int waitMs = (int)(nextTick - now);
-                    if (!active && waitMs < 14) waitMs = 14;
+                    if (fastNet)
+                    {
+                        int capMs = active ? 6 : 24;
+                        if (waitMs > capMs) waitMs = capMs;
+                    }
+                    else if (!active && waitMs < 14) waitMs = 14;
                     host.WaitForEventOrTick(waitMs);
                     continue;
                 }

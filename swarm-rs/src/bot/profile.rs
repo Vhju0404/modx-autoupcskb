@@ -7,8 +7,14 @@ pub const ITEM_TDLT: i16 = 521;
 pub const ITEM_TDLT_ALT1: i16 = 1523;
 pub const ITEM_TDLT_ALT2: i16 = 1524;
 pub const ICON_TDLT_BUFF: i16 = 4387;
+pub const ITEM_NHO_TIM: i16 = 211;
+pub const ITEM_NHO_XANH: i16 = 212;
+pub const OPT_REMAIN_DAY: i16 = 63;
+pub const OPT_REMAIN_HOUR: i16 = 64;
+pub const OPT_REMAIN_MIN: i16 = 65;
 pub const MAP_DAO_KAME: u16 = 5;
 pub const MAP_SIEU_THI: u16 = 84;
+pub const NPC_BA_HAT_MIT: i16 = 21;
 pub const NPC_SANTA: i16 = 39;
 
 pub fn is_future_map(map_id: u16) -> bool {
@@ -36,6 +42,15 @@ pub struct CskbSettings {
     pub tdlt_buy_qty: i32,
     pub eat_bean_hp_pct: i32,
     pub eat_bean_mp_pct: i32,
+    pub auto_eat_grape: bool,
+    pub eat_grape_stamina_pct: i32,
+    pub grape_preference: String,
+    pub auto_buy_charm: bool,
+    pub charm_duration: String,
+    pub charm_item_ids: Vec<i16>,
+    pub attack_skill_mode: String,
+    pub attack_skill_slots: String,
+    pub attack_skill_ids: Vec<i8>,
     pub dodge_boss_pk: bool,
     pub pause_when_no_maydo: bool,
     pub auto_ask_clan_bean: bool,
@@ -67,6 +82,15 @@ impl Default for CskbSettings {
             tdlt_buy_qty: 1,
             eat_bean_hp_pct: 25,
             eat_bean_mp_pct: 20,
+            auto_eat_grape: true,
+            eat_grape_stamina_pct: 20,
+            grape_preference: "auto".into(),
+            auto_buy_charm: false,
+            charm_duration: "1h".into(),
+            charm_item_ids: vec![213, 214, 219],
+            attack_skill_mode: "melee_only".into(),
+            attack_skill_slots: "1".into(),
+            attack_skill_ids: vec![0, 2, 4, 17],
             dodge_boss_pk: true,
             pause_when_no_maydo: true,
             auto_ask_clan_bean: false,

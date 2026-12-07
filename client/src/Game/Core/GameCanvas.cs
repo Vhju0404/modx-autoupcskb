@@ -1263,6 +1263,10 @@ public class GameCanvas : IActionListener
 
 	public static void paintBGGameScr(mGraphics g)
 	{
+		if (ModKit.EcoRender.TryPaintMapOnlySky(g))
+		{
+			return;
+		}
 		if (imgBG != null && colorTop != null && colorBotton != null)
 			for (int i = 0; i < imgBG.Length && i < colorTop.Length && i < colorBotton.Length; i++)
 				if (imgBG[i] != null && imgBG[i].TryGetEdgeColors(out int top, out int bottom))
@@ -1643,6 +1647,7 @@ public class GameCanvas : IActionListener
 	public static void loadBG(int typeBG)
 	{
 		if (!PresentationState.Active) { PresentationState.DeferredBackground = typeBG; return; }
+		if (!ModKit.EcoRender.DrawMapArt) { isLoadBGok = true; typeBg = typeBG; TileMap.lastBgID = (sbyte)typeBG; TileMap.lastType = (sbyte)TileMap.bgType; return; }
 		try
 		{
 			isLoadBGok = true;

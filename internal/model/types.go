@@ -7,9 +7,11 @@ const (
 	RoleStorage  = "storage"
 	RoleSupplier = "supplier"
 
-	ItemIDMayDo = 379 // Máy dò Capsule kì bí (buff icon 2758)
-	ItemIDCSKB  = 380 // Viên Capsule kì bí (icon 2759)
-	ItemIDTDLT  = 521 // Tự động luyện tập (icon 4387)
+	ItemIDMayDo      = 379 // Máy dò Capsule kì bí (buff icon 2758)
+	ItemIDCSKB       = 380 // Viên Capsule kì bí (icon 2759)
+	ItemIDTDLT       = 521 // Tự động luyện tập (icon 4387)
+	ItemIDNhoTim     = 211 // Nho tím (hồi 100% thể lực)
+	ItemIDNhoXanh    = 212 // Nho xanh (hồi 20% thể lực)
 
 	TradeKindDepositCSKB = "deposit_cskb"
 	TradeKindRefillMayDo = "refill_maydo"
@@ -17,6 +19,16 @@ const (
 	DefaultSocketPort = 20298
 	DefaultWebPort    = 20299
 )
+
+// SkillInfo thông tin 1 chiêu thức thật mà nhân vật đã học (đồng bộ live từ Client C# / Rust).
+type SkillInfo struct {
+	ID       int    `json:"id"`
+	Name     string `json:"name"`
+	Slot     int    `json:"slot"`
+	Point    int    `json:"point,omitempty"`
+	Type     int    `json:"type"`
+	Cooldown int    `json:"cooldown"`
+}
 
 // ServerConfig lưu thông tin cụm máy chủ NRO chính hoặc server tùy chỉnh (IP:Port).
 type ServerConfig struct {
@@ -67,9 +79,10 @@ type Settings struct {
 	SocketPort   int    `json:"socket_port"`
 	WebPort      int    `json:"web_port"`
 	GameExePath  string `json:"game_exe_path,omitempty"`
-	WindowWidth  int    `json:"window_width,omitempty"`
-	WindowHeight int    `json:"window_height,omitempty"`
-	MaxTabs      int    `json:"max_tabs,omitempty"`
+	WindowWidth        int    `json:"window_width,omitempty"`
+	WindowHeight       int    `json:"window_height,omitempty"`
+	AutoArrangeWindows bool   `json:"auto_arrange_windows"`
+	MaxTabs            int    `json:"max_tabs,omitempty"`
 
 	// Cài đặt Farm Tương Lai
 	FarmMapID        int    `json:"farm_map_id"`
@@ -86,8 +99,15 @@ type Settings struct {
 	TdltBuyQty       int    `json:"tdlt_buy_qty"`
 	EatBeanHpPct     int     `json:"eat_bean_hp_pct"`
 	EatBeanMpPct     int     `json:"eat_bean_mp_pct"`
+	AutoEatGrape     bool    `json:"auto_eat_grape"`
+	EatGrapeStaminaPct int   `json:"eat_grape_stamina_pct"`
+	GrapePreference  string  `json:"grape_preference"` // "auto" | "green" | "purple"
+	AutoBuyCharm     bool    `json:"auto_buy_charm"`
+	CharmDuration    string  `json:"charm_duration"` // "1h" | "8h" | "1m"
+	CharmItemIDs     []int   `json:"charm_item_ids"`
 	AttackSkillMode  string  `json:"attack_skill_mode"`  // "punch_only" | "melee_only" | "all" | "slots"
-	AttackSkillSlots string  `json:"attack_skill_slots"` // vd "1,2" khi mode == "slots"
+	AttackSkillSlots string  `json:"attack_skill_slots"` // vd "1,2" (fallback cũ)
+	AttackSkillIDs   []int   `json:"attack_skill_ids"`   // danh sách Template ID skill đã tích chọn (vd [0,2,4,17])
 	GameSpeed        float64 `json:"game_speed"`         // 1.0 .. 5.0
 	CharSpeed        int     `json:"char_speed"`         // 4 .. 15
 	DodgeBossPk      bool    `json:"dodge_boss_pk"`      // tự đổi khu khi có Boss/PK hoặc chết lặp
@@ -113,6 +133,7 @@ type Settings struct {
 
 	// Tối ưu VPS & Chống AFK
 	AntiAfkMode string `json:"anti_afk_mode"` // "nudge" | "jump" | "off"
+	EcoMode     string `json:"eco_mode"`      // "maponly" | "lite" | "full" | "blackout"
 	FpsLimit    int    `json:"fps_limit"`
 	BlackScreen bool   `json:"black_screen"`
 	Headless    bool   `json:"headless"`
@@ -134,6 +155,7 @@ func DefaultSettings() Settings {
 		GameExePath:             "game\\NroClient250.exe",
 		WindowWidth:             380,
 		WindowHeight:            240,
+		AutoArrangeWindows:      true,
 		MaxTabs:                 20,
 		FarmMapID:               92,
 		FarmZoneID:              -1,
@@ -149,8 +171,15 @@ func DefaultSettings() Settings {
 		TdltBuyQty:              1,
 		EatBeanHpPct:            25,
 		EatBeanMpPct:            20,
-		AttackSkillMode:         "punch_only",
+		AutoEatGrape:            true,
+		EatGrapeStaminaPct:      20,
+		GrapePreference:         "auto",
+		AutoBuyCharm:            false,
+		CharmDuration:           "1h",
+		CharmItemIDs:            []int{213, 214, 219},
+		AttackSkillMode:         "melee_only",
 		AttackSkillSlots:        "1",
+		AttackSkillIDs:          []int{0, 2, 4, 17},
 		GameSpeed:               1.0,
 		CharSpeed:               9,
 		DodgeBossPk:             true,
@@ -170,6 +199,7 @@ func DefaultSettings() Settings {
 		BatchTradeQueue:         true,
 		CombineCskbAndMaydoTrip: true,
 		AntiAfkMode:             "nudge",
+		EcoMode:                 "maponly",
 		FpsLimit:                20,
 		BlackScreen:             false,
 		Headless:                false,
@@ -262,8 +292,9 @@ type AccountRuntime struct {
 	RestartCount    int      `json:"restart_count"`
 	RamMB           int      `json:"ram_mb"`
 	LastError       string   `json:"last_error"`
-	ActiveSessionID string   `json:"active_session_id,omitempty"`
-	RecentEvents    []string `json:"recent_events,omitempty"`
+	ActiveSessionID string      `json:"active_session_id,omitempty"`
+	LearnedSkills   []SkillInfo `json:"learned_skills,omitempty"`
+	RecentEvents    []string    `json:"recent_events,omitempty"`
 }
 
 // AccountRow kết hợp Account + AccountRuntime + nhãn hiển thị cho UI.

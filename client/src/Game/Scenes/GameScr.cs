@@ -5279,10 +5279,13 @@ public class GameScr : mScreen, IChatable
 		if (isRongThanXuatHien) EffecMn.getEffById(isRongNamek ? 25 : 17)?.PreparePresentation();
 		GameCanvas.debug("PA2", 1);
 		GameCanvas.paintBGGameScr(g);
-		paint_ios_bg(g);
-		if ((isRongThanXuatHien || isFireWorks) && TileMap.bgID != 3)
+		if (ModKit.EcoRender.DrawMapArt)
 		{
-			paintBlackSky(g);
+			paint_ios_bg(g);
+			if ((isRongThanXuatHien || isFireWorks) && TileMap.bgID != 3)
+			{
+				paintBlackSky(g);
+			}
 		}
 		GameCanvas.debug("PA3", 1);
 		var shake = SceneShake;
@@ -5292,10 +5295,16 @@ public class GameScr : mScreen, IChatable
 			int tx = ((GameCanvas.gameTick % 3 != 0) ? (-3) : 3);
 			g.translate(tx, 0);
 		}
-		BackgroudEffect.paintBehindTileAll(g);
-		EffecMn.paintLayer1(g);
+		if (ModKit.EcoRender.DrawAmbientEffects)
+		{
+			BackgroudEffect.paintBehindTileAll(g);
+			EffecMn.paintLayer1(g);
+		}
 		TileMap.paintTilemap(g);
-		TileMap.paintOutTilemap(g);
+		if (ModKit.EcoRender.DrawMapArt)
+		{
+			TileMap.paintOutTilemap(g);
+		}
 		for (int i = 0; i < vCharInMap.size(); i++)
 		{
 			Char @char = (Char)vCharInMap.elementAt(i);
@@ -5308,7 +5317,10 @@ public class GameScr : mScreen, IChatable
 		{
 			Char.myCharz().paintHeadWithXY(g, Char.myCharz().cx, Char.myCharz().cy, 0);
 		}
-		paintBgItem(g, 2);
+		if (ModKit.EcoRender.DrawMapArt)
+		{
+			paintBgItem(g, 2);
+		}
 		if (Char.myCharz().cmdMenu != null && GameCanvas.isTouch)
 		{
 			if (mScreen.keyTouch == 20)
@@ -5322,23 +5334,26 @@ public class GameScr : mScreen, IChatable
 		}
 		GameCanvas.debug("PA4", 1);
 		GameCanvas.debug("PA5", 1);
-		BackgroudEffect.paintBackAll(g);
-		EffectManager.lowEffects.paintAll(g);
-		for (int i = 0; i < Effect2.vEffectFeet.size(); i++)
+		if (ModKit.EcoRender.DrawAmbientEffects)
 		{
-			Effect2 effect = (Effect2)Effect2.vEffectFeet.elementAt(i);
-			effect.paint(g);
-		}
-		for (int i = 0; i < Teleport.vTeleport.size(); i++)
-		{
-			((Teleport)Teleport.vTeleport.elementAt(i)).paintHole(g);
-		}
-		for (int i = 0; i < vNpc.size(); i++)
-		{
-			Npc npc = (Npc)vNpc.elementAt(i);
-			if (npc.cHP > 0)
+			BackgroudEffect.paintBackAll(g);
+			EffectManager.lowEffects.paintAll(g);
+			for (int i = 0; i < Effect2.vEffectFeet.size(); i++)
 			{
-				npc.paintShadow(g);
+				Effect2 effect = (Effect2)Effect2.vEffectFeet.elementAt(i);
+				effect.paint(g);
+			}
+			for (int i = 0; i < Teleport.vTeleport.size(); i++)
+			{
+				((Teleport)Teleport.vTeleport.elementAt(i)).paintHole(g);
+			}
+			for (int i = 0; i < vNpc.size(); i++)
+			{
+				Npc npc = (Npc)vNpc.elementAt(i);
+				if (npc.cHP > 0)
+				{
+					npc.paintShadow(g);
+				}
 			}
 		}
 		for (int i = 0; i < vNpc.size(); i++)
@@ -5348,24 +5363,27 @@ public class GameScr : mScreen, IChatable
 		g.translate(0, GameCanvas.transY);
 		GameCanvas.debug("PA7", 1);
 		GameCanvas.debug("PA8", 1);
-		for (int i = 0; i < vCharInMap.size(); i++)
+		if (ModKit.EcoRender.DrawAmbientEffects)
 		{
-			Char char2 = null;
-			try
+			for (int i = 0; i < vCharInMap.size(); i++)
 			{
-				char2 = (Char)vCharInMap.elementAt(i);
+				Char char2 = null;
+				try
+				{
+					char2 = (Char)vCharInMap.elementAt(i);
+				}
+				catch (Exception ex)
+				{
+					Cout.LogError("Loi ham paint char gamesc: " + ex.ToString());
+				}
+				if (char2 != null && (!GameCanvas.panel.isShow || !GameCanvas.panel.isTypeShop()) && char2.isShadown)
+				{
+					char2.paintShadow(g);
+				}
 			}
-			catch (Exception ex)
-			{
-				Cout.LogError("Loi ham paint char gamesc: " + ex.ToString());
-			}
-			if (char2 != null && (!GameCanvas.panel.isShow || !GameCanvas.panel.isTypeShop()) && char2.isShadown)
-			{
-				char2.paintShadow(g);
-			}
+			Char.myCharz().paintShadow(g);
+			EffecMn.paintLayer2(g);
 		}
-		Char.myCharz().paintShadow(g);
-		EffecMn.paintLayer2(g);
 		for (int i = 0; i < vMob.size(); i++)
 		{
 			((Mob)vMob.elementAt(i)).paint(g);
@@ -5418,18 +5436,27 @@ public class GameScr : mScreen, IChatable
 		}
 		g.translate(0, -GameCanvas.transY);
 		GameCanvas.debug("PA9", 1);
-		paintSplash(g);
-		GameCanvas.debug("PA10", 1);
-		GameCanvas.debug("PA11", 1);
-		GameCanvas.debug("PA13", 1);
-		paintEffect(g);
-		paintBgItem(g, 3);
+		if (ModKit.EcoRender.DrawAmbientEffects)
+		{
+			paintSplash(g);
+			GameCanvas.debug("PA10", 1);
+			GameCanvas.debug("PA11", 1);
+			GameCanvas.debug("PA13", 1);
+			paintEffect(g);
+		}
+		if (ModKit.EcoRender.DrawMapArt)
+		{
+			paintBgItem(g, 3);
+		}
 		for (int i = 0; i < vNpc.size(); i++)
 		{
 			Npc npc2 = (Npc)vNpc.elementAt(i);
 			npc2.paintName(g);
 		}
-		EffecMn.paintLayer3(g);
+		if (ModKit.EcoRender.DrawAmbientEffects)
+		{
+			EffecMn.paintLayer3(g);
+		}
 		for (int i = 0; i < vNpc.size(); i++)
 		{
 			Npc npc3 = (Npc)vNpc.elementAt(i);
@@ -5457,15 +5484,21 @@ public class GameScr : mScreen, IChatable
 		{
 			Char.myCharz().chatInfo.paint(g, Char.myCharz().cx, Char.myCharz().cy - Char.myCharz().ch, Char.myCharz().cdir);
 		}
-		EffectManager.mid_2Effects.paintAll(g);
-		EffectManager.midEffects.paintAll(g);
-		BackgroudEffect.paintFrontAll(g);
-		for (int j = 0; j < TileMap.vCurrItem.size(); j++)
+		if (ModKit.EcoRender.DrawAmbientEffects)
 		{
-			BgItem bgItem = (BgItem)TileMap.vCurrItem.elementAt(j);
-			if (bgItem.idImage != -1 && bgItem.layer > 3)
+			EffectManager.mid_2Effects.paintAll(g);
+			EffectManager.midEffects.paintAll(g);
+			BackgroudEffect.paintFrontAll(g);
+		}
+		if (ModKit.EcoRender.DrawMapArt)
+		{
+			for (int j = 0; j < TileMap.vCurrItem.size(); j++)
 			{
-				bgItem.paint(g);
+				BgItem bgItem = (BgItem)TileMap.vCurrItem.elementAt(j);
+				if (bgItem.idImage != -1 && bgItem.layer > 3)
+				{
+					bgItem.paint(g);
+				}
 			}
 		}
 		PopUp.paintAll(g);
@@ -5482,38 +5515,41 @@ public class GameScr : mScreen, IChatable
 			}
 			PaintMapBursts();
 		}
-		BackgroudEffect.paintFog(g);
-		bool flag = true;
-		for (int i = 0; i < BackgroudEffect.vBgEffect.size(); i++)
+		if (ModKit.EcoRender.DrawMapArt)
 		{
-			BackgroudEffect backgroudEffect = (BackgroudEffect)BackgroudEffect.vBgEffect.elementAt(i);
-			if (backgroudEffect.typeEff == 0)
+			BackgroudEffect.paintFog(g);
+			bool flag = true;
+			for (int i = 0; i < BackgroudEffect.vBgEffect.size(); i++)
+			{
+				BackgroudEffect backgroudEffect = (BackgroudEffect)BackgroudEffect.vBgEffect.elementAt(i);
+				if (backgroudEffect.typeEff == 0)
+				{
+					flag = false;
+					break;
+				}
+			}
+			if (mGraphics.zoomLevel <= 1 || GameApplication.isIpod || GameApplication.isIphone4)
 			{
 				flag = false;
-				break;
 			}
-		}
-		if (mGraphics.zoomLevel <= 1 || GameApplication.isIpod || GameApplication.isIphone4)
-		{
-			flag = false;
-		}
-		if (flag && !isRongThanXuatHien)
-		{
-			int num2 = TileMap.pxw / (mGraphics.getImageWidth(TileMap.imgLight) + 50);
-			if (num2 <= 0)
+			if (flag && !isRongThanXuatHien)
 			{
-				num2 = 1;
-			}
-			if (TileMap.tileID != 28)
-			{
-				for (int i = 0; i < num2; i++)
+				int num2 = TileMap.pxw / (mGraphics.getImageWidth(TileMap.imgLight) + 50);
+				if (num2 <= 0)
 				{
-					int num3 = 100 + i * (mGraphics.getImageWidth(TileMap.imgLight) + 50) - cmx / 2;
-					int num4 = -20;
-					int imageWidth = mGraphics.getImageWidth(TileMap.imgLight);
-					if (num3 + imageWidth >= cmx && num3 <= cmx + GameCanvas.w && num4 + mGraphics.getImageHeight(TileMap.imgLight) >= cmy && num4 <= cmy + GameCanvas.h)
+					num2 = 1;
+				}
+				if (TileMap.tileID != 28)
+				{
+					for (int i = 0; i < num2; i++)
 					{
-						g.drawImage(TileMap.imgLight, 100 + i * (mGraphics.getImageWidth(TileMap.imgLight) + 50) - cmx / 2, num4, 0);
+						int num3 = 100 + i * (mGraphics.getImageWidth(TileMap.imgLight) + 50) - cmx / 2;
+						int num4 = -20;
+						int imageWidth = mGraphics.getImageWidth(TileMap.imgLight);
+						if (num3 + imageWidth >= cmx && num3 <= cmx + GameCanvas.w && num4 + mGraphics.getImageHeight(TileMap.imgLight) >= cmy && num4 <= cmy + GameCanvas.h)
+						{
+							g.drawImage(TileMap.imgLight, 100 + i * (mGraphics.getImageWidth(TileMap.imgLight) + 50) - cmx / 2, num4, 0);
+						}
 					}
 				}
 			}
@@ -5532,7 +5568,7 @@ public class GameScr : mScreen, IChatable
 		paint_xp_bar(g);
 		if (!isPaintOther)
 		{
-			if (GameCanvas.open3Hour && TileMap.mapID != 170)
+			if (GameCanvas.open3Hour && TileMap.mapID != 170 && ModKit.EcoRender.DrawMapArt)
 			{
 				if (GameCanvas.w > 250)
 				{

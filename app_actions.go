@@ -63,8 +63,12 @@ func (a *App) SaveSettings(cfg model.Settings) (model.Settings, error) {
 		return model.Settings{}, err
 	}
 	a.mgr.BroadcastConfigSync()
+	a.mgr.RetryPendingCaptchas()
 	if prev.PrivacyMode != saved.PrivacyMode {
 		a.mgr.SetPrivacyMode(saved.PrivacyMode)
+	}
+	if prev.WindowWidth != saved.WindowWidth || prev.WindowHeight != saved.WindowHeight || (!prev.AutoArrangeWindows && saved.AutoArrangeWindows) {
+		a.mgr.ArrangeAllWindows()
 	}
 	a.scheduleStateEmit()
 	return saved, nil

@@ -92,6 +92,9 @@ func (m *Manager) buildRowLocked(a model.Account, svMap map[string]string, prxMa
 	var rt model.AccountRuntime
 	if existing, ok := m.runtimes[a.ID]; ok {
 		rt = *existing
+		if len(existing.LearnedSkills) > 0 {
+			rt.LearnedSkills = append([]model.SkillInfo(nil), existing.LearnedSkills...)
+		}
 		if len(existing.RecentEvents) > 0 {
 			rt.RecentEvents = append([]string(nil), existing.RecentEvents...)
 		}
@@ -358,6 +361,36 @@ func (m *Manager) ArrangeAllWindows() int {
 	}
 	desktop.ArrangeGrid(hwnds, cfg.WindowWidth, cfg.WindowHeight)
 	return len(hwnds)
+}
+
+// ScheduleAutoArrange gom nhịp 650ms rồi tự động xếp lưới nếu AutoArrangeWindows đang bật.
+func (m *Manager) ScheduleAutoArrange() {
+	if !m.store.GetSettings().AutoArrangeWindows {
+		return
+	}
+	m.arrangeMu.Lock()
+	if m.arrangePending {
+		m.arrangeMu.Unlock()
+		return
+	}
+	m.arrangePending = true
+	m.arrangeMu.Unlock()
+
+	go func() {
+		defer func() {
+			m.arrangeMu.Lock()
+			m.arrangePending = false
+			m.arrangeMu.Unlock()
+		}()
+		select {
+		case <-time.After(650 * time.Millisecond):
+		case <-m.ctx.Done():
+			return
+		}
+		if m.store.GetSettings().AutoArrangeWindows {
+			m.ArrangeAllWindows()
+		}
+	}()
 }
 
 func (m *Manager) SetPrivacyMode(on bool) {

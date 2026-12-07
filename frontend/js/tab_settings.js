@@ -213,12 +213,32 @@
               '<input class="input" id="setMaxTabs" type="number" min="1" max="100">' +
             '</div>' +
             '<div class="field">' +
-              '<label for="setWinW">Rộng cửa sổ (px)</label>' +
-              '<input class="input" id="setWinW" type="number" min="240" max="1280">' +
+              '<label for="setWinW">Rộng cửa sổ (120 – 1600 px)</label>' +
+              '<input class="input" id="setWinW" type="number" min="120" max="1600">' +
             '</div>' +
             '<div class="field">' +
-              '<label for="setWinH">Cao cửa sổ (px)</label>' +
-              '<input class="input" id="setWinH" type="number" min="180" max="900">' +
+              '<label for="setWinH">Cao cửa sổ (90 – 1000 px)</label>' +
+              '<input class="input" id="setWinH" type="number" min="90" max="1000">' +
+            '</div>' +
+            '<div class="field field-full">' +
+              '<label>Chọn nhanh kích thước cửa sổ</label>' +
+              '<div style="display:flex;flex-wrap:wrap;gap:6px">' +
+                (S.SIZE_PRESETS || []).map((p) =>
+                  '<button class="btn btn-xs btn-secondary set-size-preset" type="button" data-w="' + p.w + '" data-h="' + p.h + '">📐 ' + esc(p.label) + '</button>'
+                ).join('') +
+              '</div>' +
+            '</div>' +
+            '<div class="field field-full">' +
+              toggleHtml('setAutoArrange', '🧩 Tự động sắp xếp cửa sổ dạng lưới', 'Khi mở tab, tắt tab hoặc đổi kích thước sẽ tự xếp gọn các cửa sổ game') +
+            '</div>' +
+            '<div class="field field-full">' +
+              '<label for="setEcoMode">Chế độ đồ họa tab hiện (.NET 10 Win32)</label>' +
+              '<select class="select" id="setEcoMode">' +
+                '<option value="maponly">Chỉ vẽ Map + Quái/Nhân vật (Siêu nhẹ ~13MB · Mặc định)</option>' +
+                '<option value="lite">Nhẹ (Ẩn hiệu ứng thừa &amp; tắt âm thanh)</option>' +
+                '<option value="full">Đầy đủ đồ họa gốc</option>' +
+                '<option value="blackout">Màn hình đen (chỉ vẽ HUD trạng thái)</option>' +
+              '</select>' +
             '</div>' +
             '<div class="field field-full">' +
               '<label for="setGameExe">Đường dẫn file game</label>' +
@@ -254,8 +274,25 @@
       if (e.target.id === 'setMeetZoneMode') syncMeetZoneUI();
       if (e.target.id === 'setFarmZoneMode') syncFarmZoneUI();
       if (e.target.id === 'setAutoBuyTdlt') syncTdltBuyUI();
-      if (e.target.id === 'setAttackSkillMode' && window.CskbSettingsExtra) window.CskbSettingsExtra.syncExtraUI();
+      if (e.target.id === 'setBlackScreen') {
+        const ecoEl = document.getElementById('setEcoMode');
+        if (ecoEl) ecoEl.value = e.target.checked ? 'blackout' : (ecoEl.value === 'blackout' ? 'maponly' : ecoEl.value);
+      }
+      if (e.target.id === 'setEcoMode') {
+        const bsEl = document.getElementById('setBlackScreen');
+        if (bsEl) bsEl.checked = e.target.value === 'blackout';
+      }
+      if ((e.target.id === 'setAttackSkillMode' || e.target.id === 'setAutoEatGrape' || e.target.id === 'setAutoBuyCharm') && window.CskbSettingsExtra) window.CskbSettingsExtra.syncExtraUI();
       markDirty();
+    });
+    container.querySelectorAll('.set-size-preset').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const wEl = document.getElementById('setWinW');
+        const hEl = document.getElementById('setWinH');
+        if (wEl) wEl.value = btn.dataset.w;
+        if (hEl) hEl.value = btn.dataset.h;
+        markDirty();
+      });
     });
     if (window.CskbSettingsExtra) window.CskbSettingsExtra.bindExtraEvents();
 
@@ -351,6 +388,8 @@
     val('setMaxTabs', c.max_tabs || 20);
     val('setWinW', c.window_width || 380);
     val('setWinH', c.window_height || 240);
+    chk('setAutoArrange', c.auto_arrange_windows !== false);
+    val('setEcoMode', c.black_screen ? 'blackout' : (c.eco_mode || 'maponly'));
     val('setGameExe', c.game_exe_path || 'game\\NroClient250.exe');
     chk('setHeadless', c.headless);
     chk('setBlackScreen', c.black_screen);
@@ -399,11 +438,13 @@
       fps_limit: Math.max(5, num('setFpsLimit', 20)),
       stagger_ms: Math.max(200, num('setStaggerMs', 1500)),
       max_tabs: Math.max(1, num('setMaxTabs', 20)),
-      window_width: Math.max(240, num('setWinW', 380)),
-      window_height: Math.max(180, num('setWinH', 240)),
+      window_width: Math.min(1600, Math.max(120, num('setWinW', 380))),
+      window_height: Math.min(1000, Math.max(90, num('setWinH', 240))),
+      auto_arrange_windows: chk('setAutoArrange'),
+      eco_mode: document.getElementById('setEcoMode') ? document.getElementById('setEcoMode').value : 'maponly',
       game_exe_path: document.getElementById('setGameExe').value.trim() || 'game\\NroClient250.exe',
       headless: chk('setHeadless'),
-      black_screen: chk('setBlackScreen'),
+      black_screen: chk('setBlackScreen') || (document.getElementById('setEcoMode') && document.getElementById('setEcoMode').value === 'blackout'),
       telegram_enabled: chk('setTgEnabled'),
       telegram_token: document.getElementById('setTgToken').value.trim(),
       telegram_chat_id: document.getElementById('setTgChatId').value.trim()
@@ -453,5 +494,5 @@
     }
   }
 
-  window.CskbTabSettings = { render };
+  window.CskbTabSettings = { render, markDirty, saveNow: saveForm };
 })();

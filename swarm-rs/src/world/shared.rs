@@ -18,6 +18,7 @@ pub struct SkillMeta {
     pub cooldown_ms: i32,
     pub dx: i16,
     pub dy: i16,
+    pub max_fight: i8,
     pub damage: i16,
 }
 

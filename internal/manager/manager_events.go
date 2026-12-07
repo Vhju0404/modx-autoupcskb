@@ -2,6 +2,7 @@ package manager
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -78,11 +79,13 @@ func (m *Manager) handleHello(accountID, username, role string, pid int, sig str
 		},
 	})
 	m.SendConfigSyncTo(accountID)
+	m.SendActiveBossAlertsTo(accountID)
 
 	cfg := m.store.GetSettings()
 	if hwnd != 0 {
 		sv, _ := m.store.GetServerByID(acc.Server)
 		desktop.SetWindowTitle(hwnd, m.windowTitleForAccount(acc, sv, cfg.PrivacyMode))
+		m.ScheduleAutoArrange()
 	}
 
 	if acc.Role == model.RoleStorage || acc.Role == model.RoleSupplier {
@@ -143,6 +146,9 @@ func (m *Manager) handleTelemetry(accountID string, t socket.TelemetryPayload) {
 	rt.BlackScreen = t.BlackScreen
 	if t.ActiveProxy != "" {
 		rt.ActiveProxy = t.ActiveProxy
+	}
+	if len(t.LearnedSkills) > 0 {
+		rt.LearnedSkills = append([]model.SkillInfo(nil), t.LearnedSkills...)
 	}
 	rt.LastHeartbeat = model.NowUnixMs()
 
@@ -277,6 +283,38 @@ func (m *Manager) handleEvent(accountID string, e socket.EventPayload) {
 			}
 		}
 		m.mu.Unlock()
+	case "boss_spotted":
+		mapID, zoneID := -1, -1
+		bossName := strings.TrimSpace(e.Message)
+		parts := strings.SplitN(bossName, "|", 3)
+		if len(parts) >= 2 {
+			if mid, err := strconv.Atoi(strings.TrimSpace(parts[0])); err == nil {
+				mapID = mid
+			}
+			if zid, err := strconv.Atoi(strings.TrimSpace(parts[1])); err == nil {
+				zoneID = zid
+			}
+			if len(parts) >= 3 {
+				bossName = strings.TrimSpace(parts[2])
+			} else {
+				bossName = "Boss/PK"
+			}
+		}
+		if mapID < 0 || zoneID < 0 {
+			m.mu.RLock()
+			if rt, ok := m.runtimes[accountID]; ok {
+				if mapID < 0 {
+					mapID = rt.MapID
+				}
+				if zoneID < 0 {
+					zoneID = rt.ZoneID
+				}
+			}
+			m.mu.RUnlock()
+		}
+		if mapID >= 0 && zoneID >= 0 {
+			m.RecordBossSpotted(accountID, mapID, zoneID, bossName)
+		}
 	case "stuck":
 		m.mu.Lock()
 		appendAccHistoryLocked(m.getOrCreateRuntimeLocked(accountID), "[STUCK] "+e.Message)
@@ -319,6 +357,7 @@ func (m *Manager) handleEvent(accountID string, e socket.EventPayload) {
 }
 
 func (m *Manager) handleDisconnect(accountID string) {
+	ClearPendingCaptcha(accountID)
 	acc, exists := m.store.GetAccountByID(accountID)
 	m.mu.Lock()
 	if !exists {

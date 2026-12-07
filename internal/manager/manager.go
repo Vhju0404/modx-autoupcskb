@@ -40,7 +40,11 @@ type Manager struct {
 	fatalErrors        map[string]string
 	headlessLastTrimAt map[string]time.Time
 	lastZoneSplitAt    map[string]time.Time
+	bossZones          map[string]time.Time
+	bossAlertSentAt    map[string]time.Time
 	launching          map[string]bool
+	arrangeMu          sync.Mutex
+	arrangePending     bool
 	lastRamSampleAt    time.Time
 	nextLaunchAt       time.Time
 	inMaintenance      bool
@@ -68,6 +72,8 @@ func New(st *store.Store, emit EventEmitter) *Manager {
 		fatalErrors:        make(map[string]string),
 		headlessLastTrimAt: make(map[string]time.Time),
 		lastZoneSplitAt:    make(map[string]time.Time),
+		bossZones:          make(map[string]time.Time),
+		bossAlertSentAt:    make(map[string]time.Time),
 		launching:          make(map[string]bool),
 		logs:               make([]model.LogEntry, 0, maxLogEntries),
 		emitEvent:          emit,
@@ -328,6 +334,9 @@ func (m *Manager) startOneInternal(accountID string, asHelperWake bool, headless
 		r := m.getOrCreateRuntimeLocked(accountID)
 		r.HWND = res.HWND
 		m.mu.Unlock()
+		if !headless {
+			m.ScheduleAutoArrange()
+		}
 	}
 
 	m.addLog("INFO", acc.Username, fmt.Sprintf("Mở tab [%s] PID=%d (%s · Proxy: %s)", strings.ToUpper(acc.Role), res.PID, sv.Name, proxyLabel))
@@ -462,6 +471,7 @@ func (m *Manager) stopOneInternal(accountID, reason string, keepDesired bool) {
 	}
 	if hasAcc && pid > 0 {
 		m.addLog("INFO", acc.Username, fmt.Sprintf("Đã đóng tab (%s)", reason))
+		m.ScheduleAutoArrange()
 	}
 }
 

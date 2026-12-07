@@ -135,11 +135,20 @@
       : '▶ Chạy Tất Cả Acc Up';
   }
 
+  function syncWindowSizeButton() {
+    const btn = document.getElementById('btnWindowSize');
+    if (!btn) return;
+    const w = Number(S.data.settings.window_width) || 380;
+    const h = Number(S.data.settings.window_height) || 240;
+    btn.textContent = '📐 ' + w + '×' + h;
+  }
+
   function renderAll() {
     renderBrand();
     renderKpis();
     updateNavBadges();
     syncPrivacyButton();
+    syncWindowSizeButton();
     syncStartFarmersBtn();
     renderActiveTab();
   }
@@ -271,6 +280,13 @@
       } catch (err) { showToast(err.message || 'Lỗi dừng tab', 'error'); }
     });
 
+    const btnSize = document.getElementById('btnWindowSize');
+    if (btnSize) {
+      btnSize.addEventListener('click', () => {
+        if (window.CskbModals && window.CskbModals.openWindowSizeModal) window.CskbModals.openWindowSizeModal();
+      });
+    }
+
     document.getElementById('btnArrangeWindows').addEventListener('click', async () => {
       try {
         const res = await window.CskbApi.arrangeWindows();
@@ -324,6 +340,9 @@
         updateNavBadges();
         if (S.data.activeTab === 'accounts' && window.CskbTabAccounts) {
           window.CskbTabAccounts.render();
+        }
+        if (S.data.activeTab === 'settings' && window.CskbSettingsExtra && window.CskbSettingsExtra.refreshLiveSkillsOnly) {
+          window.CskbSettingsExtra.refreshLiveSkillsOnly();
         }
       },
       onTrade: (tradeSnap) => {

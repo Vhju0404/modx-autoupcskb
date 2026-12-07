@@ -14,8 +14,14 @@ namespace Mod.Cskb
         public const int ItemTdltAlt1 = 1523;
         public const int ItemTdltAlt2 = 1524;
         public const short IconTdltBuff = 4387;
+        public const int ItemNhoTim = 211;
+        public const int ItemNhoXanh = 212;
+        public const int OptRemainDay = 63;
+        public const int OptRemainHour = 64;
+        public const int OptRemainMin = 65;
         public const int MapDaoKame = 5;
         public const int MapSieuThi = 84;
+        public const short NpcBaHatMit = 21;
         public const short NpcSanta = 39;
 
         public static readonly int[] FutureMaps = { 92, 93, 94, 96, 97, 98, 99, 100, 102, 103 };
@@ -40,6 +46,15 @@ namespace Mod.Cskb
         public int TdltBuyQty = 1;
         public int EatBeanHpPct = 25;
         public int EatBeanMpPct = 20;
+        public bool AutoEatGrape = true;
+        public int EatGrapeStaminaPct = 20;
+        public string GrapePreference = "auto"; // auto | green | purple
+        public bool AutoBuyCharm;
+        public string CharmDuration = "1h"; // 1h | 8h | 1m
+        public List<int> CharmItemIds = new List<int> { 213, 214, 219 };
+        public string AttackSkillMode = "melee_only"; // punch_only | melee_only | all | slots
+        public string AttackSkillSlots = "1";
+        public List<int> AttackSkillIds = new List<int> { 0, 2, 4, 17 };
         public bool DodgeBossPk = true;
         public bool PauseWhenNoMaydo = true;
         public bool AutoAskClanBean;
@@ -54,6 +69,9 @@ namespace Mod.Cskb
         public int MeetZoneId = -1;
         public int TradeTimeoutSec = 100;
         public string AntiAfkMode = "nudge";
+        public string EcoModeName = "maponly";
+        public int WindowWidth = 380;
+        public int WindowHeight = 240;
         public int FpsLimit = 20;
         public bool BlackScreen;
         public int CheckLagSec = 45;
@@ -113,10 +131,33 @@ namespace Mod.Cskb
             TdltBuyQty = System.Math.Clamp(Int(s, "tdlt_buy_qty", TdltBuyQty), 1, 50);
             EatBeanHpPct = System.Math.Clamp(Int(s, "eat_bean_hp_pct", EatBeanHpPct), 0, 95);
             EatBeanMpPct = System.Math.Clamp(Int(s, "eat_bean_mp_pct", EatBeanMpPct), 0, 95);
+            AutoEatGrape = Bool(s, "auto_eat_grape", AutoEatGrape);
+            EatGrapeStaminaPct = System.Math.Clamp(Int(s, "eat_grape_stamina_pct", EatGrapeStaminaPct), 1, 95);
+            string gp = Str(s, "grape_preference", GrapePreference).Trim().ToLowerInvariant();
+            GrapePreference = (gp == "green" || gp == "purple") ? gp : "auto";
+            AutoBuyCharm = Bool(s, "auto_buy_charm", AutoBuyCharm);
+            string cd = Str(s, "charm_duration", CharmDuration).Trim().ToLowerInvariant();
+            CharmDuration = (cd == "8h" || cd == "1m") ? cd : "1h";
+            if (s.ValueKind == JsonValueKind.Object && s.TryGetProperty("charm_item_ids", out var cids) && cids.ValueKind == JsonValueKind.Array)
+            {
+                CharmItemIds.Clear();
+                foreach (var it in cids.EnumerateArray())
+                    if (it.TryGetInt32(out int cid) && cid > 0 && !CharmItemIds.Contains(cid)) CharmItemIds.Add(cid);
+            }
+            string sm = Str(s, "attack_skill_mode", AttackSkillMode).Trim().ToLowerInvariant();
+            AttackSkillMode = (sm == "punch_only" || sm == "melee_only" || sm == "all" || sm == "slots") ? sm : "melee_only";
+            AttackSkillSlots = Str(s, "attack_skill_slots", AttackSkillSlots).Trim();
+            if (string.IsNullOrEmpty(AttackSkillSlots)) AttackSkillSlots = "1";
+            if (s.ValueKind == JsonValueKind.Object && s.TryGetProperty("attack_skill_ids", out var sids) && sids.ValueKind == JsonValueKind.Array)
+            {
+                AttackSkillIds.Clear();
+                foreach (var it in sids.EnumerateArray())
+                    if (it.TryGetInt32(out int sid) && sid >= 0 && !AttackSkillIds.Contains(sid)) AttackSkillIds.Add(sid);
+            }
             DodgeBossPk = Bool(s, "dodge_boss_pk", DodgeBossPk);
             PauseWhenNoMaydo = Bool(s, "pause_when_no_maydo", PauseWhenNoMaydo);
             AutoAskClanBean = Bool(s, "auto_ask_clan_bean", AutoAskClanBean);
-            GameSpeed = System.Math.Clamp(Dbl(s, "game_speed", GameSpeed), 1.0, 4.0);
+            GameSpeed = System.Math.Clamp(Dbl(s, "game_speed", GameSpeed), 1.0, 2.0);
             CharSpeed = System.Math.Clamp(Int(s, "char_speed", CharSpeed), 4, 15);
             MaxStack = System.Math.Max(1, Int(s, "max_stack", MaxStack));
             CskbDepositTrigger = System.Math.Max(1, Int(s, "cskb_deposit_trigger", CskbDepositTrigger));
@@ -128,6 +169,10 @@ namespace Mod.Cskb
             MeetZoneId = Int(s, "meet_zone_id", MeetZoneId);
             TradeTimeoutSec = System.Math.Max(30, Int(s, "trade_timeout_sec", TradeTimeoutSec));
             AntiAfkMode = Str(s, "anti_afk_mode", AntiAfkMode).Trim().ToLowerInvariant();
+            string eco = Str(s, "eco_mode", EcoModeName).Trim().ToLowerInvariant();
+            if (eco == "maponly" || eco == "lite" || eco == "full" || eco == "blackout") EcoModeName = eco;
+            WindowWidth = System.Math.Clamp(Int(s, "window_width", WindowWidth), 120, 1600);
+            WindowHeight = System.Math.Clamp(Int(s, "window_height", WindowHeight), 90, 1000);
             FpsLimit = System.Math.Clamp(Int(s, "fps_limit", FpsLimit), 8, 60);
             BlackScreen = Bool(s, "black_screen", BlackScreen);
             CheckLagSec = System.Math.Max(15, Int(s, "check_lag_sec", CheckLagSec));

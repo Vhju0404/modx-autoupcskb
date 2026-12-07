@@ -8,6 +8,8 @@ import (
 	"net"
 	"sync"
 	"time"
+
+	"auto-up-cskb/internal/model"
 )
 
 const DefaultPort = 20298
@@ -61,9 +63,10 @@ type TelemetryPayload struct {
 	TdltActive      bool   `json:"tdlt_active"`
 	FSMState        string `json:"fsm_state"`
 	StatusText      string `json:"status_text"`
-	Paused          bool   `json:"paused"`
-	BlackScreen     bool   `json:"black_screen"`
-	ActiveProxy     string `json:"active_proxy"`
+	Paused          bool              `json:"paused"`
+	BlackScreen     bool              `json:"black_screen"`
+	ActiveProxy     string            `json:"active_proxy"`
+	LearnedSkills   []model.SkillInfo `json:"learned_skills,omitempty"`
 }
 
 // TradeRequestPayload Farmer gửi lên Trade Hub khi đạt mốc giao CSKB hoặc cần bơm Máy Dò.

@@ -32,6 +32,7 @@ var (
 	procSetWindowTextW        = user32.NewProc("SetWindowTextW")
 	procMoveWindow            = user32.NewProc("MoveWindow")
 	procGetWindowRect         = user32.NewProc("GetWindowRect")
+	procGetClientRect         = user32.NewProc("GetClientRect")
 	procSetForegroundWindow   = user32.NewProc("SetForegroundWindow")
 	procShowWindow            = user32.NewProc("ShowWindow")
 	procSystemParametersInfoW = user32.NewProc("SystemParametersInfoW")
@@ -215,7 +216,12 @@ func StartGame(spec LaunchSpec) (LaunchResult, error) {
 	}
 	title := fmt.Sprintf("%s [%s] | %s | %s", pfx, strings.ToUpper(role), titleName, spec.Server.Name)
 
-	ecoMode := "full"
+	ecoMode := strings.ToLower(strings.TrimSpace(spec.Settings.EcoMode))
+	switch ecoMode {
+	case "maponly", "lite", "full", "blackout":
+	default:
+		ecoMode = "maponly"
+	}
 	if spec.Headless || spec.Settings.BlackScreen {
 		ecoMode = "blackout"
 	}

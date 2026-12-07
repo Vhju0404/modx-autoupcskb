@@ -46,7 +46,7 @@ func enumFindMainWindowProc(hwnd uintptr, lparam uintptr) uintptr {
 	if findWinFallback == 0 {
 		var r rect
 		if ok, _, _ := procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&r))); ok != 0 {
-			if (r.Right-r.Left) >= 120 && (r.Bottom-r.Top) >= 100 {
+			if (r.Right-r.Left) >= 100 && (r.Bottom-r.Top) >= 70 {
 				findWinFallback = hwnd
 			}
 		}
@@ -122,11 +122,23 @@ func ArrangeGrid(hwnds []uintptr, targetW, targetH int) {
 	for _, h := range valid {
 		w := targetW
 		ht := targetH
-		var r rect
-		if ok, _, _ := procGetWindowRect.Call(h, uintptr(unsafe.Pointer(&r))); ok != 0 {
-			rw := int(r.Right - r.Left)
-			rh := int(r.Bottom - r.Top)
-			if rw > 120 && rh > 100 {
+		var wr, cr rect
+		if ok, _, _ := procGetWindowRect.Call(h, uintptr(unsafe.Pointer(&wr))); ok != 0 {
+			rw := int(wr.Right - wr.Left)
+			rh := int(wr.Bottom - wr.Top)
+			if w >= 120 && ht >= 90 {
+				padW, padH := 16, 39
+				if okC, _, _ := procGetClientRect.Call(h, uintptr(unsafe.Pointer(&cr))); okC != 0 {
+					cw := int(cr.Right - cr.Left)
+					ch := int(cr.Bottom - cr.Top)
+					if rw > cw && rh > ch {
+						padW = rw - cw
+						padH = rh - ch
+					}
+				}
+				w = targetW + padW
+				ht = targetH + padH
+			} else if rw > 100 && rh > 70 {
 				w = rw
 				ht = rh
 			}

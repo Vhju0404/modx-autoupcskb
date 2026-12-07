@@ -106,7 +106,7 @@ pub fn parse_update_skill(rd: &mut Reader<'_>, world: &Arc<SharedWorld>) -> io::
                 let cooldown_ms = rd.read_i32()?;
                 let dx = rd.read_i16()?;
                 let dy = rd.read_i16()?;
-                let _mf = rd.read_i8()?;
+                let max_fight = rd.read_i8()?;
                 let damage = rd.read_i16()?;
                 let _price = rd.read_i16()?;
                 let _more = rd.read_utf()?;
@@ -122,6 +122,7 @@ pub fn parse_update_skill(rd: &mut Reader<'_>, world: &Arc<SharedWorld>) -> io::
                         cooldown_ms,
                         dx,
                         dy,
+                        max_fight: max_fight.max(1),
                         damage,
                     },
                 );

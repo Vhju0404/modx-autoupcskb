@@ -384,10 +384,37 @@ namespace Mod.Cskb
                 w.WriteString("status_text", engine.StatusText);
                 w.WriteBoolean("paused", ModConfig.Paused);
                 w.WriteBoolean("black_screen", EcoRender.Mode == EcoMode.Blackout);
+                WriteLearnedSkills(w, me);
                 w.WriteEndObject();
                 w.WriteEndObject();
             }
             SendLine(Encoding.UTF8.GetString(ms.ToArray()));
+        }
+
+        private static void WriteLearnedSkills(Utf8JsonWriter w, Char me)
+        {
+            if (me?.vSkill == null) return;
+            w.WriteStartArray("learned_skills");
+            Skill[] ks = GameScr.keySkill;
+            for (int i = 0; i < me.vSkill.size(); i++)
+            {
+                if (me.vSkill.elementAt(i) is not Skill s || s.template == null) continue;
+                int slot = 0;
+                if (ks != null)
+                {
+                    for (int k = 0; k < ks.Length; k++)
+                        if (ks[k]?.template != null && ks[k].template.id == s.template.id) { slot = k + 1; break; }
+                }
+                w.WriteStartObject();
+                w.WriteNumber("id", s.template.id);
+                w.WriteString("name", s.template.name ?? ("Skill " + s.template.id));
+                w.WriteNumber("slot", slot);
+                w.WriteNumber("point", s.point);
+                w.WriteNumber("type", s.template.type);
+                w.WriteNumber("cooldown", s.coolDown);
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
         }
     }
 }

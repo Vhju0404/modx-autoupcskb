@@ -475,6 +475,7 @@ public class Session_ME : ISession
 		try
 		{
 			ModKit.ModProxy.Connect(socket, host, port);
+			try { socket.NoDelay = true; } catch { }
 			stream = socket.GetStream();
 			input = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
 			output = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
@@ -513,6 +514,7 @@ public class Session_ME : ISession
 	}
 
 	internal static Sender OutgoingSender => sender;
+	internal static bool HasIncoming => recieveMsg.TryPeek(out _);
 	internal static (int Count, long ChargedBytes, int ReservedCount, long ReservedBytes) IncomingMemory => recieveMsg.GetMemorySnapshot();
 	internal static void DropVisualReplies() => recieveMsg.RemoveWhere(PresentationState.ShouldDiscardReply, message => message.cleanup());
 

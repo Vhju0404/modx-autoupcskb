@@ -118,11 +118,17 @@ func NormalizeSettings(cfg model.Settings) model.Settings {
 	if strings.TrimSpace(cfg.GameExePath) == "" || !strings.HasSuffix(strings.ToLower(strings.TrimSpace(cfg.GameExePath)), "nroclient250.exe") {
 		cfg.GameExePath = def.GameExePath
 	}
-	if cfg.WindowWidth < 180 {
+	if cfg.WindowWidth < 120 {
 		cfg.WindowWidth = def.WindowWidth
 	}
-	if cfg.WindowHeight < 140 {
+	if cfg.WindowWidth > 1600 {
+		cfg.WindowWidth = 1600
+	}
+	if cfg.WindowHeight < 90 {
 		cfg.WindowHeight = def.WindowHeight
+	}
+	if cfg.WindowHeight > 1000 {
+		cfg.WindowHeight = 1000
 	}
 	if cfg.MaxTabs <= 0 {
 		cfg.MaxTabs = def.MaxTabs
@@ -163,6 +169,22 @@ func NormalizeSettings(cfg model.Settings) model.Settings {
 	if cfg.EatBeanMpPct < 0 || cfg.EatBeanMpPct > 95 {
 		cfg.EatBeanMpPct = def.EatBeanMpPct
 	}
+	if cfg.EatGrapeStaminaPct <= 0 || cfg.EatGrapeStaminaPct > 95 {
+		cfg.EatGrapeStaminaPct = def.EatGrapeStaminaPct
+	}
+	switch strings.ToLower(strings.TrimSpace(cfg.GrapePreference)) {
+	case "auto", "green", "purple":
+		cfg.GrapePreference = strings.ToLower(strings.TrimSpace(cfg.GrapePreference))
+	default:
+		cfg.GrapePreference = def.GrapePreference
+	}
+	switch strings.ToLower(strings.TrimSpace(cfg.CharmDuration)) {
+	case "1h", "8h", "1m":
+		cfg.CharmDuration = strings.ToLower(strings.TrimSpace(cfg.CharmDuration))
+	default:
+		cfg.CharmDuration = def.CharmDuration
+	}
+	cfg.CharmItemIDs = normalizeCharmIDs(cfg.CharmItemIDs)
 	switch strings.ToLower(strings.TrimSpace(cfg.AttackSkillMode)) {
 	case "punch_only", "melee_only", "all", "slots":
 		cfg.AttackSkillMode = strings.ToLower(strings.TrimSpace(cfg.AttackSkillMode))
@@ -173,8 +195,13 @@ func NormalizeSettings(cfg model.Settings) model.Settings {
 	if cfg.AttackSkillSlots == "" {
 		cfg.AttackSkillSlots = def.AttackSkillSlots
 	}
-	if cfg.GameSpeed < 1.0 || cfg.GameSpeed > 5.0 {
-		cfg.GameSpeed = def.GameSpeed
+	cfg.AttackSkillIDs = normalizeSkillIDs(cfg.AttackSkillIDs)
+	if cfg.GameSpeed < 1.0 || cfg.GameSpeed > 2.0 {
+		if cfg.GameSpeed > 2.0 {
+			cfg.GameSpeed = 2.0
+		} else {
+			cfg.GameSpeed = def.GameSpeed
+		}
 	}
 	if cfg.CharSpeed < 4 || cfg.CharSpeed > 15 {
 		cfg.CharSpeed = def.CharSpeed
@@ -214,6 +241,12 @@ func NormalizeSettings(cfg model.Settings) model.Settings {
 	default:
 		cfg.AntiAfkMode = def.AntiAfkMode
 	}
+	switch strings.ToLower(strings.TrimSpace(cfg.EcoMode)) {
+	case "maponly", "lite", "full", "blackout":
+		cfg.EcoMode = strings.ToLower(strings.TrimSpace(cfg.EcoMode))
+	default:
+		cfg.EcoMode = def.EcoMode
+	}
 	if cfg.FpsLimit < 5 || cfg.FpsLimit > 120 {
 		cfg.FpsLimit = def.FpsLimit
 	}
@@ -226,4 +259,38 @@ func NormalizeSettings(cfg model.Settings) model.Settings {
 	cfg.TelegramToken = strings.TrimSpace(cfg.TelegramToken)
 	cfg.TelegramChatID = strings.TrimSpace(cfg.TelegramChatID)
 	return cfg
+}
+
+func normalizeCharmIDs(in []int) []int {
+	if len(in) == 0 {
+		return []int{}
+	}
+	allowed := map[int]bool{
+		213: true, 214: true, 215: true, 216: true, 217: true,
+		218: true, 219: true, 522: true, 671: true, 672: true,
+	}
+	seen := make(map[int]bool, len(in))
+	out := make([]int, 0, len(in))
+	for _, id := range in {
+		if allowed[id] && !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func normalizeSkillIDs(in []int) []int {
+	if len(in) == 0 {
+		return []int{}
+	}
+	seen := make(map[int]bool, len(in))
+	out := make([]int, 0, len(in))
+	for _, id := range in {
+		if id >= 0 && id <= 30 && !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out
 }

@@ -66,3 +66,28 @@ func TestAvoidFarmZonesFor_CollectsOtherFarmersZones(t *testing.T) {
 		t.Fatalf("expected avoid=[5 11] for f1, got %v", avoid)
 	}
 }
+
+func TestBossRadar_SharedPerServerBlacklist(t *testing.T) {
+	st, err := store.New(t.TempDir())
+	if err != nil {
+		t.Fatalf("store.New failed: %v", err)
+	}
+	_ = st.SaveAccounts([]model.Account{
+		{ID: "f1", Username: "u1", Password: "p", Role: model.RoleFarmer, Server: "sv4", FarmMapID: 92, FarmZoneID: -1, Enabled: true},
+		{ID: "f2", Username: "u2", Password: "p", Role: model.RoleFarmer, Server: "sv4", FarmMapID: 92, FarmZoneID: -1, Enabled: true},
+		{ID: "f3", Username: "u3", Password: "p", Role: model.RoleFarmer, Server: "sv5", FarmMapID: 92, FarmZoneID: -1, Enabled: true},
+	})
+	m := New(st, nil)
+	defer m.Stop()
+
+	m.RecordBossSpotted("f1", 92, 4, "Black Goku 0")
+
+	avoidSv4 := m.AvoidFarmZonesFor("f2")
+	if len(avoidSv4) != 1 || avoidSv4[0] != 4 {
+		t.Fatalf("expected sv4 peer f2 to avoid boss zone 4, got %v", avoidSv4)
+	}
+	avoidSv5 := m.AvoidFarmZonesFor("f3")
+	if len(avoidSv5) != 0 {
+		t.Fatalf("expected different server sv5 f3 unaffected, got %v", avoidSv5)
+	}
+}

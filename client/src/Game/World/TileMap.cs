@@ -341,6 +341,7 @@ public class TileMap
 
 	public static void loadTileImage()
 	{
+		if (!ModKit.EcoRender.DrawMapArt) return;
 		if (imgWaterfall == null)
 		{
 			imgWaterfall = GameCanvas.loadImageRMS("/tWater/wtf.png");
@@ -572,6 +573,10 @@ public class TileMap
 	public static void paintTilemap(mGraphics g)
 	{
 		if (Char.isLoadingMap)
+		{
+			return;
+		}
+		if (ModKit.EcoRender.TryPaintMapOnlyTiles(g))
 		{
 			return;
 		}
@@ -843,6 +848,7 @@ public class TileMap
 
 	public static void loadMainTile()
 	{
+		if (!ModKit.EcoRender.DrawMapArt) return;
 		if (lastTileID != tileID || imgTile == null)
 		{
 			getTile();

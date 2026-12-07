@@ -110,6 +110,19 @@ namespace ModKit
                 ModIpc.MaybeSendTelemetry(now, HudStatus);
         }
 
+        /// <summary>
+        /// Nhịp phản hồi gói mạng siêu tốc (~6-8ms) giống cơ chế treo ẩn mà KHÔNG tăng tốc game clock (33ms gốc).
+        /// </summary>
+        public static void TickFast(int frameTick)
+        {
+            long now = Environment.TickCount64;
+            for (int i = 0; i < Plugins.Count; i++)
+            {
+                try { Plugins[i].OnTick(frameTick, now); }
+                catch { }
+            }
+        }
+
         public static void SetPaused(bool paused)
         {
             if (ModConfig.Paused == paused) return;
@@ -432,10 +445,23 @@ namespace ModKit
             string line1 = $"{me.cName} | {TileMap.mapName} [{TileMap.mapID}] K{TileMap.zoneID} ({me.cx},{me.cy})";
             string tag = ModConfig.Paused ? " [PAUSE]" : (EcoRender.Mode != EcoMode.Full ? $" [{EcoRender.Mode}]" : "");
             string line2 = $"SM:{FormatCompact(me.cPower)} HP:{FormatCompact(me.cHP)}/{FormatCompact(me.cHPFull)} KI:{FormatCompact(me.cMP)}/{FormatCompact(me.cMPFull)} | x{spd} {fps}FPS{tag}";
-            DrawOutlined(g, mFont.tahoma_7b_yellow, line1, 4, 41);
-            DrawOutlined(g, mFont.tahoma_7b_white, line2, 4, 52);
+            int hudY = (Char.vItemTime != null && Char.vItemTime.size() > 0) ? 70 : 36;
+            if (EcoRender.IsMapOnly)
+            {
+                g.setColor(0x0D131C);
+                g.fillRect(2, hudY, System.Math.Min(GameCanvas.w - 4, 376), 31);
+                g.setColor(0x28384A);
+                g.drawRect(2, hudY, System.Math.Min(GameCanvas.w - 4, 376), 31);
+                DrawOutlined(g, mFont.tahoma_7b_yellow, line1, 5, hudY + 2);
+                DrawOutlined(g, mFont.tahoma_7b_white, line2, 5, hudY + 11);
+                if (!string.IsNullOrEmpty(HudStatus))
+                    (mFont.tahoma_7_blue1 ?? mFont.tahoma_7_white)?.drawString(g, HudStatus, 5, hudY + 20, 0);
+                return;
+            }
+            DrawOutlined(g, mFont.tahoma_7b_yellow, line1, 5, hudY + 2);
+            DrawOutlined(g, mFont.tahoma_7b_white, line2, 5, hudY + 12);
             if (!string.IsNullOrEmpty(HudStatus))
-                DrawOutlined(g, mFont.tahoma_7b_green, HudStatus, 4, 63);
+                DrawOutlined(g, mFont.tahoma_7b_green, HudStatus, 5, hudY + 22);
         }
 
         private static void DrawOutlined(mGraphics g, mFont font, string text, int x, int y)

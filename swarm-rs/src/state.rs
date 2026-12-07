@@ -262,6 +262,8 @@ pub struct SessionState {
     pub hp_max: i64,
     pub mp: i64,
     pub mp_max: i64,
+    pub stamina: i16,
+    pub max_stamina: i16,
     pub hp_goc: i32,
     pub mp_goc: i32,
     pub dam_goc: i32,
@@ -278,6 +280,7 @@ pub struct SessionState {
     pub transport_pending: bool,
     pub transport_sent: bool,
     pub transport_ready_at_ms: i64,
+    pub transport_expire_at_ms: i64,
     pub pet: PetState,
     pub clan_messages: Vec<ClanMsgEntry>,
 
@@ -369,6 +372,8 @@ impl Default for SessionState {
             hp_max: 0,
             mp: 0,
             mp_max: 0,
+            stamina: 0,
+            max_stamina: 0,
             hp_goc: 0,
             mp_goc: 0,
             dam_goc: 0,
@@ -385,6 +390,7 @@ impl Default for SessionState {
             transport_pending: false,
             transport_sent: false,
             transport_ready_at_ms: 0,
+            transport_expire_at_ms: 0,
             pet: PetState::default(),
             clan_messages: Vec::new(),
             skill_ids: Vec::new(),
@@ -465,6 +471,14 @@ impl SessionState {
             100
         } else {
             ((self.mp.max(0) * 100) / self.mp_max) as i32
+        }
+    }
+
+    pub fn stamina_percent(&self) -> i32 {
+        if self.max_stamina <= 0 {
+            100
+        } else {
+            (((self.stamina.max(0) as i32) * 100) / (self.max_stamina as i32)).clamp(0, 100)
         }
     }
 

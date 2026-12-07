@@ -91,10 +91,21 @@ namespace ModKit
 
             // 10. EcoRender presets + mac dinh tat am thanh cho nhe
             EcoRender.Apply(EcoMode.Blackout);
-            bool ecoBlack = EcoRender.IsBlackout && !EcoRender.DrawMobs && !EcoRender.DrawSkillEffects && !EcoRender.AllowAudio;
+            bool ecoBlack = EcoRender.IsBlackout && !EcoRender.DrawMobs && !EcoRender.DrawSkillEffects && !EcoRender.AllowAudio && !EcoRender.DrawMapArt;
+            EcoRender.Apply(EcoMode.MapOnly);
+            bool ecoMap = EcoRender.IsMapOnly && !EcoRender.DrawMapArt && !EcoRender.DrawAmbientEffects && !EcoRender.DrawSkillEffects && EcoRender.DrawMobs && EcoRender.DrawNpcs && EcoRender.DrawOtherCharacters && !EcoRender.AllowAudio && EcoRender.Parse("wireframe") == EcoMode.MapOnly;
             EcoRender.Apply(EcoMode.Full);
-            bool ecoFull = !EcoRender.IsBlackout && EcoRender.DrawMobs && EcoRender.DrawSkillEffects && EcoRender.AllowAudio;
-            Check("EcoRender 4 che do (Full/Lite/Grid/Blackout)", ecoBlack && ecoFull);
+            bool ecoFull = !EcoRender.IsBlackout && !EcoRender.IsMapOnly && EcoRender.DrawMapArt && EcoRender.DrawAmbientEffects && EcoRender.DrawMobs && EcoRender.DrawSkillEffects && EcoRender.AllowAudio;
+            Check("EcoRender 5 che do (Full/Lite/Grid/Blackout/MapOnly)", ecoBlack && ecoMap && ecoFull);
+
+            // 10b. Contract stdin-launch JSON (serverHost/serverPort/windowW/windowH/maskCreds/ecoMode)
+            ModConfig.ResetForTest();
+            bool parsedLaunch = ModConfig.ParseLaunchJson("{\"accountId\":\"a1\",\"serverHost\":\"dragon4.teamobi.com\",\"serverPort\":14445,\"windowW\":380,\"windowH\":240,\"maskCreds\":true,\"ecoMode\":\"maponly\"}");
+            Check("ModConfig.ParseLaunchJson khop hop dong QLTK (serverHost/Port/window/maskCreds/maponly)",
+                parsedLaunch && ModConfig.HasPinnedServer && ModConfig.CustomHost == "dragon4.teamobi.com"
+                && ModConfig.CustomPort == 14445 && ModConfig.WindowWidth == 380 && ModConfig.WindowHeight == 240
+                && EcoRender.MaskCredentials && EcoRender.IsMapOnly);
+            ModConfig.ResetForTest();
 
             ModConfig.ManagedMode = true;
             Check("Audio mac dinh tat (Volume=0, isPlaySound=false)",

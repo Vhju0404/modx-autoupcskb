@@ -179,8 +179,14 @@ pub fn select_skill(skill_template_id: i16) -> Packet {
 
 /// `Service.sendPlayerAttack(vMob, empty)` -> `cmd=54`.
 pub fn attack_mob(mob_id: u8, cdir: i8) -> Packet {
-    let mut w = Writer::with_capacity(4);
-    w.write_u8(mob_id);
+    attack_mobs(&[mob_id], cdir)
+}
+
+pub fn attack_mobs(mob_ids: &[u8], cdir: i8) -> Packet {
+    let mut w = Writer::with_capacity(mob_ids.len() + 2);
+    for &id in mob_ids {
+        w.write_u8(id);
+    }
     w.write_i8(cdir);
     pkt(54, w)
 }
@@ -324,12 +330,14 @@ pub fn clan_message(msg_type: i8, text: Option<&str>, clan_id: i32) -> Packet {
     pkt(-51, w)
 }
 
-/// `Service.buyItem(type, id, quantity)` -> `cmd=6`.
+/// `Service.buyItem(type, id, quantity)` -> `cmd=6` (chỉ ghi `short quantity` khi `quantity > 1`, khớp `Service.cs:1149`).
 pub fn buy_item(buy_type: i8, template_id: i16, quantity: i16) -> Packet {
-    let mut w = Writer::with_capacity(6);
+    let mut w = Writer::with_capacity(if quantity > 1 { 5 } else { 3 });
     w.write_i8(buy_type);
     w.write_i16(template_id);
-    w.write_i16(quantity);
+    if quantity > 1 {
+        w.write_i16(quantity);
+    }
     pkt(6, w)
 }
 
@@ -361,6 +369,19 @@ pub fn goto_player(char_id: i32) -> Packet {
 pub fn skill_not_focus(status: i8) -> Packet {
     let mut w = Writer::with_capacity(1);
     w.write_i8(status);
+    pkt(-45, w)
+}
+
+/// `Service.new_skill_not_focus(tpl, dir, x, y)` -> `cmd=-45` (status=20, type=4 special skills 24/25/26).
+pub fn new_skill_not_focus(tpl_id: i8, cx: i16, cy: i16, dir: i8, tx: i16, ty: i16) -> Packet {
+    let mut w = Writer::with_capacity(11);
+    w.write_i8(20);
+    w.write_i8(tpl_id);
+    w.write_i16(cx);
+    w.write_i16(cy);
+    w.write_i8(dir);
+    w.write_i16(tx);
+    w.write_i16(ty);
     pkt(-45, w)
 }
 

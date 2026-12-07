@@ -67,6 +67,8 @@ namespace ModKit
         public static string ProxySpec = "";
         public static int IpcPort = 0;
         public static string WindowTitle = "NRO Client v250";
+        public static int WindowWidth = 0;
+        public static int WindowHeight = 0;
 
         // Hiệu năng, hiển thị & tự động phiên
         public static bool StartHidden = false;
@@ -129,6 +131,8 @@ namespace ModKit
             ProxySpec = "";
             IpcPort = 0;
             WindowTitle = "NRO Client v250";
+            WindowWidth = 0;
+            WindowHeight = 0;
             StartHidden = false;
             EcoHiddenTickMs = 55;
             GameSpeed = 1.0;
@@ -229,11 +233,13 @@ namespace ModKit
                 else if (k.Equals("user", StringComparison.OrdinalIgnoreCase) || k.Equals("username", StringComparison.OrdinalIgnoreCase)) Username = v;
                 else if (k.Equals("pass", StringComparison.OrdinalIgnoreCase) || k.Equals("password", StringComparison.OrdinalIgnoreCase)) Password = v;
                 else if (k.Equals("server", StringComparison.OrdinalIgnoreCase) || k.Equals("serverIndex", StringComparison.OrdinalIgnoreCase)) ServerIndex = ParseInt(v, ServerIndex);
-                else if (k.Equals("host", StringComparison.OrdinalIgnoreCase) || k.Equals("customHost", StringComparison.OrdinalIgnoreCase)) CustomHost = v;
-                else if (k.Equals("port", StringComparison.OrdinalIgnoreCase) || k.Equals("customPort", StringComparison.OrdinalIgnoreCase)) CustomPort = ParseInt(v, CustomPort);
+                else if (k.Equals("host", StringComparison.OrdinalIgnoreCase) || k.Equals("customHost", StringComparison.OrdinalIgnoreCase) || k.Equals("serverHost", StringComparison.OrdinalIgnoreCase)) CustomHost = v;
+                else if (k.Equals("port", StringComparison.OrdinalIgnoreCase) || k.Equals("customPort", StringComparison.OrdinalIgnoreCase) || k.Equals("serverPort", StringComparison.OrdinalIgnoreCase)) CustomPort = ParseInt(v, CustomPort);
                 else if (k.Equals("proxy", StringComparison.OrdinalIgnoreCase) || k.Equals("proxySpec", StringComparison.OrdinalIgnoreCase)) ProxySpec = v;
                 else if (k.Equals("ipcPort", StringComparison.OrdinalIgnoreCase)) IpcPort = ParseInt(v, IpcPort);
                 else if (k.Equals("title", StringComparison.OrdinalIgnoreCase) || k.Equals("windowTitle", StringComparison.OrdinalIgnoreCase)) WindowTitle = v;
+                else if (k.Equals("windowW", StringComparison.OrdinalIgnoreCase) || k.Equals("width", StringComparison.OrdinalIgnoreCase)) WindowWidth = System.Math.Clamp(ParseInt(v, WindowWidth), 120, 1920);
+                else if (k.Equals("windowH", StringComparison.OrdinalIgnoreCase) || k.Equals("height", StringComparison.OrdinalIgnoreCase)) WindowHeight = System.Math.Clamp(ParseInt(v, WindowHeight), 90, 1080);
                 else if (k.Equals("hidden", StringComparison.OrdinalIgnoreCase) || k.Equals("startHidden", StringComparison.OrdinalIgnoreCase)) StartHidden = ParseBool(v, StartHidden);
                 else if (k.Equals("ecoMs", StringComparison.OrdinalIgnoreCase) || k.Equals("ecoHiddenTickMs", StringComparison.OrdinalIgnoreCase)) EcoHiddenTickMs = System.Math.Clamp(ParseInt(v, EcoHiddenTickMs), 16, 250);
                 else if (k.Equals("speed", StringComparison.OrdinalIgnoreCase) || k.Equals("gameSpeed", StringComparison.OrdinalIgnoreCase)) GameSpeed = System.Math.Clamp(ParseDouble(v, GameSpeed), 1.0, 4.0);
@@ -243,7 +249,7 @@ namespace ModKit
                 else if (k.Equals("ecoMode", StringComparison.OrdinalIgnoreCase)) { InitialEcoMode = EcoRender.Parse(v, InitialEcoMode); EcoRender.Apply(InitialEcoMode); }
                 else if (k.Equals("autoRelog", StringComparison.OrdinalIgnoreCase)) AutoRelog = ParseBool(v, AutoRelog);
                 else if (k.Equals("relogCooldownSec", StringComparison.OrdinalIgnoreCase)) RelogCooldownSec = System.Math.Clamp(ParseInt(v, RelogCooldownSec), 5, 180);
-                else if (k.Equals("maskCred", StringComparison.OrdinalIgnoreCase) || k.Equals("privacy", StringComparison.OrdinalIgnoreCase)) EcoRender.MaskCredentials = ParseBool(v, EcoRender.MaskCredentials);
+                else if (k.Equals("maskCred", StringComparison.OrdinalIgnoreCase) || k.Equals("maskCreds", StringComparison.OrdinalIgnoreCase) || k.Equals("privacy", StringComparison.OrdinalIgnoreCase)) EcoRender.MaskCredentials = ParseBool(v, EcoRender.MaskCredentials);
                 else if (k.Equals("paused", StringComparison.OrdinalIgnoreCase)) Paused = ParseBool(v, Paused);
                 else if (!k.Equals("type", StringComparison.OrdinalIgnoreCase)) SetExtra(k, v);
             }

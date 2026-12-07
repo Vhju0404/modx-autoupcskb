@@ -5569,11 +5569,14 @@ public class Char : IMapObject
 					g.drawLine(cx, cy - ch / 2, mobHold.x, mobHold.y - mobHold.h / 2);
 				}
 			}
-			paintSuperEffBehind(g);
-			paintAuraBehind(g);
-			paintEffBehind(g);
-			paintEff_Lvup_behind(g);
-			paintEff_Pet(g);
+			if (ModKit.EcoRender.DrawSkillEffects)
+			{
+				paintSuperEffBehind(g);
+				paintAuraBehind(g);
+				paintEffBehind(g);
+				paintEff_Lvup_behind(g);
+				paintEff_Pet(g);
+			}
 			if (shadowLife > 0)
 			{
 				if (GameCanvas.gameTick % 2 == 0)

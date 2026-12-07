@@ -90,13 +90,18 @@ public static class Program
 			else if (a == "--software-presenter") useWindowSurfacePresenter = false;
         }
 
+		host.UseWindowSurfacePresenter = useWindowSurfacePresenter;
+		ModKit.ModHost.Initialize(args, host);
+		if (ModKit.ModConfig.WindowWidth > 0 && ModKit.ModConfig.WindowHeight > 0)
+		{
+			winW = ModKit.ModConfig.WindowWidth;
+			winH = ModKit.ModConfig.WindowHeight;
+		}
         int zoom = requestedZoom ?? ((long)winW * winH < 480000 ? 1 : 2);
         if (zoom < 1) zoom = 1;
         if (zoom > 4) zoom = 4;
         AssetCatalog.Zoom = zoom;
 		mGraphics.zoomLevel = zoom;
-		host.UseWindowSurfacePresenter = useWindowSurfacePresenter;
-		ModKit.ModHost.Initialize(args, host);
 		GameRuntime runtime = new GameRuntime(host);
 		try { return runtime.Run(frames, shot, winW, winH, frameMetricsPath, memoryMetricsPath); }
 		finally { ModKit.ModHost.Shutdown(); }

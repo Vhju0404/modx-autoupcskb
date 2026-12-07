@@ -18,6 +18,7 @@ pub fn handle_map_info(
     st.transport_pending = false;
     st.transport_sent = false;
     st.transport_ready_at_ms = 0;
+    st.transport_expire_at_ms = 0;
     st.menu = None;
     st.popup_text = None;
     st.capsule_maps = None;

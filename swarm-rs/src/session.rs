@@ -150,6 +150,9 @@ async fn run_session_inner(
         let mut last_log_at = Instant::now();
         let mut last_map_id: u16 = u16::MAX;
         let mut world_entered_at: Option<Instant> = None;
+        let mut last_cap_send_ms: i64 = 0;
+        let mut cap_retries: u8 = 0;
+        let mut last_cap_len: usize = 0;
 
         loop {
             if let Some(rx_s) = stop_rx.as_mut() {
@@ -182,6 +185,10 @@ async fn run_session_inner(
                 let mut cmd_pkts = Vec::new();
                 let tms = now_ms();
                 for cmd in cmds {
+                    if matches!(&cmd, crate::ipc::HubCommand::ConfigSync(_)) {
+                        last_cap_send_ms = 0;
+                        cap_retries = 0;
+                    }
                     if apply_server_cmd(cmd, &mut fsm, &mut st, tms, &mut cmd_pkts) {
                         conn.shutdown().await;
                         return SessionOutcome::StoppedByControl;
@@ -193,9 +200,13 @@ async fn run_session_inner(
                 }
             }
 
-            match conn.recv_timeout(Duration::from_millis(120)).await {
+            let mut wake_fast = false;
+            match conn.recv_timeout(Duration::from_millis(10)).await {
                 Ok(Some(pkt)) => {
                     last_rx_at = Instant::now();
+                    if matches!(pkt.cmd, -12 | 68 | -9 | -13 | -1 | -116 | 42) {
+                        wake_fast = true;
+                    }
                     let replies = rx::handle_packet(&pkt, &mut st, &world, now_ms());
                     if !replies.is_empty() && conn.send_all(&replies).await.is_err() {
                         need_reconnect_delay = Some(Duration::from_secs(4));
@@ -205,6 +216,9 @@ async fn run_session_inner(
                         match conn.recv_timeout(Duration::from_millis(1)).await {
                             Ok(Some(p2)) => {
                                 last_rx_at = Instant::now();
+                                if matches!(p2.cmd, -12 | 68 | -9 | -13 | -1 | -116 | 42) {
+                                    wake_fast = true;
+                                }
                                 let r2 = rx::handle_packet(&p2, &mut st, &world, now_ms());
                                 if !r2.is_empty() && conn.send_all(&r2).await.is_err() {
                                     need_reconnect_delay = Some(Duration::from_secs(4));
@@ -410,13 +424,21 @@ async fn run_session_inner(
                         }
                         continue;
                     }
-                    if last_tick_at.elapsed() >= Duration::from_millis(100) {
+                    if wake_fast || last_tick_at.elapsed() >= Duration::from_millis(15) {
                         last_tick_at = Instant::now();
                         let tms = now_ms();
                         let mut pkts = Vec::new();
-                        if st.transport_pending && !st.transport_sent && tms >= st.transport_ready_at_ms {
-                            st.transport_sent = true;
-                            pkts.push(tx::transport_now());
+                        if st.transport_pending {
+                            if st.transport_expire_at_ms > 0 && tms >= st.transport_expire_at_ms {
+                                st.transport_pending = false;
+                                st.transport_sent = false;
+                                st.transport_ready_at_ms = 0;
+                                st.transport_expire_at_ms = 0;
+                            } else if tms >= st.transport_ready_at_ms {
+                                st.transport_sent = true;
+                                st.transport_ready_at_ms = tms + 2500;
+                                pkts.push(tx::transport_now());
+                            }
                         }
                         pkts.extend(fsm.tick(&mut st, &world, &graph, tms));
                         if !pkts.is_empty() && conn.send_all(&pkts).await.is_err() {
@@ -424,10 +446,23 @@ async fn run_session_inner(
                             break;
                         }
                         if let Some(b) = bridge.as_ref() {
-                            if let Some(cap) = st.captcha.take() {
-                                if !cap.png_bytes.is_empty() {
-                                    b.send_captcha(&format!("cap_{}", tms), &cap.png_bytes, &cap.challenge);
+                            if let Some(cap) = st.captcha.as_ref() {
+                                if !cap.png_bytes.is_empty() && !fsm.has_pending_captcha_chars() {
+                                    if cap.png_bytes.len() != last_cap_len {
+                                        last_cap_len = cap.png_bytes.len();
+                                        last_cap_send_ms = 0;
+                                        cap_retries = 0;
+                                    }
+                                    if last_cap_send_ms == 0 || (cap_retries < 6 && tms - last_cap_send_ms >= 8000) {
+                                        if last_cap_send_ms > 0 { cap_retries = cap_retries.saturating_add(1); }
+                                        last_cap_send_ms = tms;
+                                        b.send_captcha(&format!("cap_{}", tms), &cap.png_bytes, &cap.challenge);
+                                    }
                                 }
+                            } else {
+                                last_cap_send_ms = 0;
+                                cap_retries = 0;
+                                last_cap_len = 0;
                             }
                             for ev in fsm.pending_outbound.drain(..) {
                                 b.send_outbound(&ev);

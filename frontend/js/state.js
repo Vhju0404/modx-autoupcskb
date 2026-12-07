@@ -31,6 +31,9 @@
     27: 'Rừng Bamboo',
     28: 'Rừng Dương Xỉ',
     29: 'Nam Kamê',
+    42: 'Vách Núi Aru',
+    43: 'Vách Núi Moori',
+    44: 'Vách Núi Kakarot',
     84: 'Siêu Thị',
     92: 'TP Phía Đông',
     93: 'TP Phía Nam',
@@ -50,6 +53,7 @@
     FARM_NAV: 'Đang qua Tương Lai',
     FARM_GRIND: 'Đang up CSKB',
     BUY_TDLT: 'Đang mua TĐLT (Santa)',
+    BUY_CHARM: 'Đang mua Bùa (Bà Hạt Mít)',
     TRADE_WAIT: 'Đang chờ giao dịch',
     PREP_HOME: 'Soạn đồ tại nhà',
     MEET_NAV: 'Đang ra điểm hẹn',
@@ -85,12 +89,101 @@
     port: 14445
   }));
 
+  const SIZE_PRESETS = [
+    { w: 160, h: 110, label: '160×110', hint: 'Siêu nhỏ · Treo chục tab' },
+    { w: 220, h: 150, label: '220×150', hint: 'Nhỏ gọn · Tiết kiệm màn' },
+    { w: 300, h: 195, label: '300×195', hint: 'Mini · Nhìn rõ map' },
+    { w: 380, h: 240, label: '380×240', hint: 'Chuẩn · Cân bằng' },
+    { w: 500, h: 320, label: '500×320', hint: 'Vừa · Dễ quan sát' },
+    { w: 720, h: 450, label: '720×450', hint: 'Lớn · Rõ chữ' },
+    { w: 1024, h: 600, label: '1024×600', hint: 'To · Toàn cảnh' }
+  ];
+
+  const CHARM_ITEMS = [
+    { id: 213, name: 'Trí Tuệ', desc: 'x2 TNSM' },
+    { id: 214, name: 'Mạnh Mẽ', desc: '+150% SĐ' },
+    { id: 215, name: 'Da Trâu', desc: 'Giảm 50% DMG' },
+    { id: 216, name: 'Oai Hùng', desc: '+100% HP/MP' },
+    { id: 217, name: 'Bất Tử', desc: 'Không chết 1 HP' },
+    { id: 218, name: 'Dẻo Dai', desc: 'Không tụt TL' },
+    { id: 219, name: 'Thu Hút', desc: 'Tự hút đồ' },
+    { id: 522, name: 'Đệ Tử', desc: 'x2 TNSM đệ' },
+    { id: 671, name: 'Trí Tuệ x3', desc: 'x3 TNSM' },
+    { id: 672, name: 'Trí Tuệ x4', desc: 'x4 TNSM' }
+  ];
+
+  const SKILL_GROUPS = [
+    {
+      planet: 'Trái Đất',
+      icon: '🌍',
+      accent: '#38bdf8',
+      skills: [
+        { id: 0, race: 'Trái Đất', role: 'atk', name: 'Chiêu đấm Dragon', hint: 'Đấm 500ms · cận chiến' },
+        { id: 1, race: 'Trái Đất', role: 'atk', name: 'Chiêu Kamejoko', hint: 'Chưởng xa 160..220px' },
+        { id: 9, race: 'Trái Đất', role: 'atk', name: 'Kaioken', hint: 'Combo nhanh 500ms (HP>35%)' },
+        { id: 10, race: 'Trái Đất', role: 'spec', name: 'Quả cầu kênh khi', hint: 'Gồng nộ AoE tầm rộng' },
+        { id: 24, race: 'Trái Đất', role: 'spec', name: 'Super Kamejoko', hint: 'Tuyệt kỹ đặc biệt' },
+        { id: 20, race: 'Trái Đất', role: 'atk', name: 'Dịch chuyển tức thời', hint: 'Blink áp sát mục tiêu' },
+        { id: 22, race: 'Trái Đất', role: 'atk', name: 'Thôi miên', hint: 'Khống chế mục tiêu' },
+        { id: 6, race: 'Trái Đất', role: 'buff', name: 'Thái Dương Hạ San', hint: 'Choáng quái xung quanh' },
+        { id: 19, race: 'Chung 3 HT', role: 'buff', name: 'Khiên năng lượng', hint: 'Tự bật khiên chống chết' }
+      ]
+    },
+    {
+      planet: 'Namếc',
+      icon: '🟢',
+      accent: '#34d399',
+      skills: [
+        { id: 2, race: 'Namếc', role: 'atk', name: 'Chiêu đấm Demon', hint: 'Đấm siêu lẹ 400ms' },
+        { id: 17, race: 'Namếc', role: 'atk', name: 'Liên hoàn', hint: 'Xả như máy 330ms' },
+        { id: 3, race: 'Namếc', role: 'atk', name: 'Chiêu Masenko', hint: 'Chưởng xa 700ms' },
+        { id: 11, race: 'Namếc', role: 'spec', name: 'Makankosappo', hint: 'Gồng tia laze xuyên tầm' },
+        { id: 26, race: 'Namếc', role: 'spec', name: 'Ma phong ba', hint: 'Tuyệt kỹ đặc biệt' },
+        { id: 18, race: 'Namếc', role: 'atk', name: 'Biến Sôcôla', hint: 'Biến mục tiêu thành Sôcôla' },
+        { id: 7, race: 'Namếc', role: 'buff', name: 'Trị thương', hint: 'Tự hồi HP/MP tiết kiệm đậu' },
+        { id: 12, race: 'Namếc', role: 'buff', name: 'Đẻ trứng', hint: 'Tự gọi đệ phụ đánh khi trống' },
+        { id: 19, race: 'Chung 3 HT', role: 'buff', name: 'Khiên năng lượng', hint: 'Tự bật khiên chống chết' }
+      ]
+    },
+    {
+      planet: 'Xayda',
+      icon: '🔥',
+      accent: '#fb923c',
+      skills: [
+        { id: 4, race: 'Xayda', role: 'atk', name: 'Chiêu đấm Galick', hint: 'Đấm 500ms · cận chiến' },
+        { id: 5, race: 'Xayda', role: 'atk', name: 'Chiêu Antomic', hint: 'Chưởng xa 150..210px' },
+        { id: 14, race: 'Xayda', role: 'spec', name: 'Tự phát nổ', hint: 'Nổ AoE diện rộng (HP≥70%)' },
+        { id: 25, race: 'Xayda', role: 'spec', name: 'Cađíc liên hoàn chưởng', hint: 'Tuyệt kỹ đặc biệt' },
+        { id: 23, race: 'Xayda', role: 'atk', name: 'Trói', hint: 'Trói cứng mục tiêu' },
+        { id: 8, race: 'Xayda', role: 'buff', name: 'Tái tạo năng lượng', hint: 'Tự gồng hồi HP/MP khi tụt' },
+        { id: 13, race: 'Xayda', role: 'buff', name: 'Biến hình', hint: 'Tự biến khỉ x2 SĐ + HP' },
+        { id: 21, race: 'Xayda', role: 'buff', name: 'Huýt sáo', hint: 'Tự buff tăng HP tối đa' },
+        { id: 19, race: 'Chung 3 HT', role: 'buff', name: 'Khiên năng lượng', hint: 'Tự bật khiên chống chết' }
+      ]
+    }
+  ];
+
+  const COMBO_PRESETS = [
+    { label: '⚡ Xả nhanh 3 HT', ids: [0, 2, 4, 17] },
+    { label: '🟢 Namếc Full Combo', ids: [17, 2, 3, 7, 12, 19] },
+    { label: '🌍 Trái Đất Full Combo', ids: [0, 9, 1, 6, 19] },
+    { label: '🔥 Xayda Full Combo', ids: [4, 5, 13, 8, 19, 21] }
+  ];
+
+  const SKILL_CATALOG = SKILL_GROUPS.reduce((acc, g) => {
+    for (let i = 0; i < g.skills.length; i++) {
+      if (!acc.some((x) => x.id === g.skills[i].id)) acc.push(g.skills[i]);
+    }
+    return acc;
+  }, []);
+
   const DEFAULT_SETTINGS = {
     socket_port: 20298,
     web_port: 20299,
     game_exe_path: 'game\\NroClient250.exe',
     window_width: 380,
     window_height: 240,
+    auto_arrange_windows: true,
     max_tabs: 20,
     farm_map_id: 92,
     farm_zone_id: -1,
@@ -106,8 +199,15 @@
     tdlt_buy_qty: 1,
     eat_bean_hp_pct: 25,
     eat_bean_mp_pct: 20,
-    attack_skill_mode: 'punch_only',
+    auto_eat_grape: true,
+    eat_grape_stamina_pct: 20,
+    grape_preference: 'auto',
+    auto_buy_charm: false,
+    charm_duration: '1h',
+    charm_item_ids: [213, 214, 219],
+    attack_skill_mode: 'melee_only',
     attack_skill_slots: '1',
+    attack_skill_ids: [0, 2, 4, 17],
     game_speed: 1.0,
     char_speed: 9,
     dodge_boss_pk: true,
@@ -127,6 +227,7 @@
     batch_trade_queue: true,
     combine_cskb_and_maydo_trip: true,
     anti_afk_mode: 'nudge',
+    eco_mode: 'maponly',
     fps_limit: 20,
     black_screen: false,
     headless: false,
@@ -406,6 +507,11 @@
     FUTURE_MAPS,
     MEET_MAPS,
     MAP_NAMES,
+    SIZE_PRESETS,
+    CHARM_ITEMS,
+    SKILL_GROUPS,
+    COMBO_PRESETS,
+    SKILL_CATALOG,
     DEFAULT_SETTINGS,
     data: state,
     escapeHtml,

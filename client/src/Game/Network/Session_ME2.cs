@@ -471,6 +471,7 @@ public class Session_ME2 : ISession
 		try
 		{
 			ModKit.ModProxy.Connect(socket, host, port);
+			try { socket.NoDelay = true; } catch { }
 			stream = socket.GetStream();
 			input = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
 			output = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);

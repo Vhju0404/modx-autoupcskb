@@ -251,6 +251,12 @@ fn dispatch_inner(
                 st.item_times.insert(icon_id, now_ms + secs * 1000);
             }
         }
+        -69 => {
+            st.max_stamina = rd.read_i16()?;
+        }
+        -68 => {
+            st.stamina = rd.read_i16()?;
+        }
         -64 => {
             let cid = rd.read_i32()?;
             let bag_id = rd.read_i16()?;
@@ -261,10 +267,11 @@ fn dispatch_inner(
         -105 => {
             let max_time = rd.read_i16()?;
             let _t_type = rd.read_i8()?;
-            let wait_ms = (max_time.clamp(1, 15) as i64) * 350;
+            let wait_ms = (max_time.clamp(1, 20) as i64) * 1000 + 400;
             st.transport_pending = true;
             st.transport_sent = false;
-            st.transport_ready_at_ms = now_ms + wait_ms.max(1500);
+            st.transport_ready_at_ms = now_ms + wait_ms;
+            st.transport_expire_at_ms = now_ms + wait_ms + 12_000;
         }
         -103 => {
             let act = rd.read_i8()?;
@@ -574,6 +581,13 @@ fn dispatch_inner(
                         });
                     }
                 }
+            }
+        }
+        -75 => {
+            let idx = rd.read_u8()? as usize;
+            let lvl_boss = rd.read_i8()?;
+            if let Some(m) = st.mobs.get_mut(idx) {
+                m.level_boss = lvl_boss;
             }
         }
         -13 => {

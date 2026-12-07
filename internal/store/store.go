@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sync"
 
 	"auto-up-cskb/internal/model"
@@ -127,7 +128,7 @@ func (s *Store) LoadAll() error {
 		_ = writeJSONAtomic(settingsPath, s.Settings)
 	} else {
 		norm := NormalizeSettings(s.Settings)
-		if norm != s.Settings {
+		if !reflect.DeepEqual(norm, s.Settings) {
 			s.Settings = norm
 			_ = writeJSONAtomic(settingsPath, s.Settings)
 		}
